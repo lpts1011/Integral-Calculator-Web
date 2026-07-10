@@ -1,0 +1,36 @@
+# Integral Calculator Web
+
+**[Open the calculator](https://lpts1011.github.io/Integral-Calculator-Web/)** · [Releases](https://github.com/lpts1011/Integral-Calculator-Web/releases) · [Desktop app](https://github.com/lpts1011/Integral-Calculator)
+
+[![Web checks and deployment](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml)
+
+**v8.0 · Universal Edition** calculates definite, indefinite and improper integrals in your browser. Pyodide runs the Python engine on your device. The site serves its own computation libraries and fonts.
+
+## Try it
+
+1. Wait for **Ready**, or enter a calculation while Python loads.
+2. Type `x^2` with limits `0` and `1`, then choose **Calculate**. The result is 1/3, with steps and a graph.
+3. Leave both limits blank for an antiderivative. Use `inf` for infinity, or enter `a*x` and set **Parameters** to `a=2`.
+
+**More options** offers numerical methods. For offline use, run a calculation with a graph while connected and let the initial downloads finish. You can add the page to your phone's Home Screen.
+
+The [desktop app](https://github.com/lpts1011/Integral-Calculator) includes History, Math Tools and area animations. It has its own releases and issue tracker.
+
+## Build locally
+
+Use Python 3.13 and Node.js 20 or later. Run these commands from the repository root.
+
+```sh
+python3 web/build.py --out web/dist
+python3 web/tests/serve.py --port 8765
+```
+
+Open http://127.0.0.1:8765/. The first build fetches Pyodide and checks the files against `web/pyodide.lock.json`. Subsequent builds reuse `web/.pyodide-cache/`. The complete static site is in `web/dist/`.
+
+## Test and release
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers checks, releases and deployment. See [CHANGELOG.md](CHANGELOG.md) for release history. The browser interface, calculation engine, tests and dependency locks all live in this repository.
+
+## License
+
+[MIT](LICENSE). See [LICENSES](LICENSES) for third-party notices.
