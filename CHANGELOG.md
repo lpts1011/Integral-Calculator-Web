@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [8.1] - 2026-12-14
+
+- [Open Integral Calculator Web](https://lpts1011.github.io/Integral-Calculator-Web/). Definite integrals, limits and parameters now use real odd roots for negative numbers.
+- The integral of ∛(∛x − 1) from 0 to 1 now gives approximately −0.5785714286 and displays its graph. The integral of ∛x from −1 to 0 gives −3/4.
+- Graphs and numerical methods now handle odd roots of functions that change sign between sample points. Even roots retain their usual domain restrictions.
+
 ## [8.0] - 2026-12-14
 
 - [Open Integral Calculator Web](https://lpts1011.github.io/Integral-Calculator-Web/) on a computer or phone. Calculations, graphs and steps run on your device. After the first download, you can work offline.

@@ -65,6 +65,7 @@ class WebBuildTests(unittest.TestCase):
         for required in (
             "calculation.py",
             "web_api.py",
+            "real_roots.py",
             "solving/__init__.py",
             "math_editor/syntax.py",
             "math_editor/__init__.py",
