@@ -118,6 +118,32 @@ test("shows both applications of integration by parts and collects the original 
   await expect(steps.getByText("Collect the integral terms")).toBeVisible();
 });
 
+test("Rubi rule families render through the browser calculation flow", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  const cases = [
+    [{func: "sin(2*x)*cos(3*x)"}, "step_rubi_product_to_sum", "Use trigonometric product-to-sum identities"],
+    [{func: "x^5*sqrt(4+3*x^3)", lower: "0", upper: "1"}, "step_rubi_binomial", "Substitute the base of the power"],
+    [{func: "(x+1)/(x^2+2*x+3)^3", lower: "1", upper: "0"}, "step_rubi_reduce_quadratic", "Reduce the power of the quadratic denominator"],
+    [{func: "log(3*x+4)^4/(3*x+4)"}, "step_rubi_log_substitution", "Substitute the logarithm"],
+    [{func: "tan(x)^5"}, "step_rubi_reduce_trig", "Reduce the trigonometric power"],
+    [{func: "csc(3*x)^5"}, "step_rubi_reduce_trig", "Reduce the trigonometric power"],
+    [{func: "csc(3*x)^5", engine: "sympy"}, "step_compare_primitives", "Compare the two antiderivatives on each common interval"],
+  ];
+  for (const [request, key, label] of cases) {
+    if (request.engine) {
+      await page.click("#more-options");
+      await page.selectOption("#engine", request.engine);
+    }
+    await fill(page, request);
+    await calculate(page);
+    await expect(page.locator("#error")).toBeHidden();
+    const {model} = await snapshot(page, "summary");
+    expect(model.steps.some(step => step.key === key), request.func).toBe(true);
+    await expect(page.frameLocator("#steps").getByText(label).first()).toBeVisible();
+  }
+});
+
 test("Auto labels a numerical recognition after the exact deadline", async ({page}) => {
   await page.goto("./?exactLimit=0.001");
   await waitReady(page);
@@ -193,4 +219,42 @@ test("no third-party requests", async ({page, context}) => {
   // The graph is a data: URL, which is not a request to any host.
   const outside = urls.filter((url) => !url.startsWith("data:") && !url.startsWith(`${origin}/`));
   expect(outside).toEqual([]);
+});
+
+test("analysis, alternative methods and browser engines", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  await fill(page, {func: "x^2", lower: "-1", upper: "1"});
+  await calculate(page);
+  const steps = page.frameLocator("#steps");
+  await expect(steps.locator("#analysis")).toBeVisible();
+  await expect(steps.locator(".step-why").first()).toBeVisible();
+  await steps.getByRole("tab", {name: /Numerical approximation/}).click();
+  await expect(steps.locator(".step-title").first()).toContainText("numerical rule");
+  await page.locator("#more-options").click();
+  await page.selectOption("#engine", "rubi");
+  await calculate(page);
+  await expect(page.frameLocator("#summary").locator("#exact")).toContainText("Rubi");
+  await page.locator("#compare").click();
+  await expect(page.locator("#comparison")).toContainText("engines agree");
+  await fill(page, {func: "1/x^2", lower: "-1", upper: "1"});
+  await calculate(page);
+  expect((await snapshot(page, "summary")).model.result.text_key).toBe("divergent");
+});
+
+test("step preview, graph panels and numerical comparison", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  await fill(page, {func: "x^2", lower: "0", upper: "1"});
+  await page.locator("#more-options").click();
+  await page.selectOption("#method", "Simpson");
+  await page.fill("#delta", "0.25");
+  await expect(page.locator("#preview")).toContainText("n = 4");
+  await calculate(page);
+  await expect(page.locator("#graph")).toBeVisible();
+  await page.locator("#compare").click();
+  await expect(page.locator("#comparison")).toContainText("Simpson", {timeout: 45000});
+  await expect(page.locator("#comparison tr")).toHaveCount(11);
+  await page.selectOption("#method", "Gaussian Quadrature");
+  await expect(page.locator("#delta")).toBeDisabled();
 });

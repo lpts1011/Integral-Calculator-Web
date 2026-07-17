@@ -52,6 +52,8 @@ def _has_module(name):
 def _ready_info():
     return {
         "methods": web_api.methods(),
+        "fixed": sorted(web_api.FIXED),
+        "descriptions":web_api.info.METHOD_INFO,
         "examples": web_api.examples(),
         "labels": web_api.labels(),
         "empty": web_api.build_result_summary(None),
@@ -173,6 +175,13 @@ async function handle(message) {
       await loadScipy();
       await loadMatplotlib();
       return true;
+    case "alternatives":
+      return callPython("alternatives", []);
+    case "preview":
+      return callPython("preview", [message.request]);
+    case "compare":
+      await needScipy(STATUS.calculating);
+      return callPython("compare", [message.context, message.path]);
     case "start":
       return callPython("start", [message.request]);
     case "exact":

@@ -36,6 +36,27 @@ def modules_after_import(*names):
 
 
 class WebApiTests(unittest.TestCase):
+    def test_checked_engines_share_pole_analysis(self):
+        for engine in ("auto", "rubi", "sympy"):
+            for func in ("1/x", "1/x^2"):
+                started = web_api.start(dict(request(func, "-1", "1"), engine=engine))
+                result = web_api.exact(started["context"], started["path"])
+                self.assertEqual(result["model"]["result"]["text_key"], "divergent")
+                self.assertTrue(result["model"]["analysis"])
+
+    def test_step_and_comparison_data(self):
+        data = dict(request(method="Simpson"), delta="0.25")
+        self.assertIn("n = 4", web_api.preview(data))
+        context = web_api.start(data)["context"]
+        result = web_api.numerical(context, "Simpson")
+        self.assertEqual(len(result["plot"][4][0]), 2)
+        json.dumps(result, allow_nan=False)
+        compared = web_api.compare(context, "numerical")
+        self.assertEqual(len(compared["rows"]), 10)
+        self.assertIn("Most accurate", str(compared))
+        data.update(method="Gaussian Quadrature", delta="bad")
+        self.assertEqual(web_api.start(data)["context"]["delta"], "")
+
     def test_start_exact(self):
         out = web_api.start(request())
         self.assertEqual(out["path"], "exact")
