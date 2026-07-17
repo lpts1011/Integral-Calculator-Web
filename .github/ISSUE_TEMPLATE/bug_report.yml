@@ -5,7 +5,7 @@ body:
     id: version
     attributes:
       label: Version shown in the status bar
-      placeholder: "8.1"
+      placeholder: "8.2"
   - type: input
     id: environment
     attributes:

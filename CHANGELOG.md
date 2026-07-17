@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [8.2] - 2026-12-15
+
+### Added
+
+- Auto can derive exact answers by substitution and show the change of variable and bounds. The integral of ∛(∛x − 1) from 0 to 1 gives −81/140.
+- When Auto obtains only a numerical value, it can identify simple forms using two independent high-precision calculations. The result and steps label these values as numerically recognised. If identification times out, the numerical answer is retained.
+
+### Fixed
+
+- Nested real powers preserve signs and check the domain of even roots before simplifying. On [−8, 0], the integral of √(x^(2/3)) is 12 and the integral of (x^(2/3))^(3/2) is 32.
+
 ## [8.1] - 2026-12-14
 
 - [Open Integral Calculator Web](https://lpts1011.github.io/Integral-Calculator-Web/). Definite integrals, limits and parameters now use real odd roots for negative numbers.

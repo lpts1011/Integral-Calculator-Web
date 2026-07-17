@@ -10,6 +10,18 @@ from examples import EXAMPLES
 
 EXTRA_CASES = (
     {
+        "label": "square root of an even numerator",
+        "function": "sqrt(x^(2/3))",
+        "lower": "-8",
+        "upper": "0",
+    },
+    {
+        "label": "inverse powers on the negative axis",
+        "function": "(x^(2/3))^(3/2)",
+        "lower": "-8",
+        "upper": "0",
+    },
+    {
         "label": "nested real cube roots",
         "function": "(x^(1/3)-1)^(1/3)",
         "lower": "0",

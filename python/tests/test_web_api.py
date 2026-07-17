@@ -55,7 +55,8 @@ class WebApiTests(unittest.TestCase):
         self.assertNotIn("error", started)
         result = web_api.exact(started["context"], started["path"])
         self.assertNotIn("error", result)
-        self.assertAlmostEqual(float(result["display"].removeprefix("≈ ")), -81 / 140, places=8)
+        self.assertEqual(result["display"], "-81/140")
+        self.assertEqual(result["steps"][0]["key"], "step_substitution")
         self.assertIn("<svg", web_api.graph_svg(result["plot"]))
 
     def test_invalid_input_message(self):
