@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [8.3] - 2026-12-15
+
+### Added
+
+- Show Steps explains the integration rule before evaluating the result. It can show repeated integration by parts, substitutions, partial fractions, powers and quadratic radicals, piecewise integration and one-sided limits. For example, the integral of eˣ sin(x) shows both applications of integration by parts and how to solve for the original integral.
+
+### Fixed
+
+- Nested real odd roots keep exact answers across sign changes, including reversed and decimal bounds. For example, the integral of ∛(∛x − 1) from −1 to 1 is −99·∛2/70.
+- Graphs display real roots in their familiar notation while evaluating the real branch.
+
 ## [8.2] - 2026-12-15
 
 ### Added
