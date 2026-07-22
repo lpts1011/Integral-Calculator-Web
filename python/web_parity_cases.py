@@ -10,6 +10,12 @@ from examples import EXAMPLES
 
 EXTRA_CASES = (
     {
+        "label": "logarithm whose symbolic form has a spurious imaginary part",
+        "function": "ln(x)/(1+x)",
+        "lower": "0",
+        "upper": "1",
+    },
+    {
         "label": "nested roots across both sign changes",
         "function": "(x^(1/3)-1)^(1/3)",
         "lower": "-8",

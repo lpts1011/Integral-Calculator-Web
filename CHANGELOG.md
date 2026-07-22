@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A real integral no longer shows a complex "exact" value. The integral of ln(x)/(1 + x) from 0 to 1 is now −π²/12; it was shown with an imaginary part.
+
 ## [9.0] - 2026-12-21
 
 ### Added
