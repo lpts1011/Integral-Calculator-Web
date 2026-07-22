@@ -662,6 +662,49 @@
 
   // ---- inputs -------------------------------------------------------------
 
+  const INVERSE_NAMES = Object.fromEntries(
+    ["asin", "acos", "atan", "asec", "acsc", "acot", "asinh", "acosh", "atanh", "acoth"]
+      .map((name) => [name, `\\operatorname{${name}}`]));
+
+  // For sin(x)^2 and "/", MathLive puts only (x)^2 over the bar, so the editor
+  // would show and read sin of a fraction. Select the function as well.
+  const FUNCTION_BEFORE = new RegExp(
+    String.raw`^\\(sin|cos|tan|sec|csc|cot|arcsin|arccos|arctan|arcsec|arccsc|arccot|sinh|cosh|tanh|`
+    + String.raw`sech|csch|coth|arsinh|arcosh|artanh|ln|log|exp|max|min)`
+    + String.raw`(\^(\{[^{}]*\}|.))?\s*\\left\((.*)\\right\)(\^(\{[^{}]*\}|.))?$`, "s");
+
+  function SelectFunctionBefore(field) {
+    if (!field.selectionIsCollapsed) return false;
+    const end = field.position;
+    // Positions inside another bracket, exponent or fraction have a different depth.
+    const depthAt = (position) => field.getElementInfo(position).depth;
+    const level = depthAt(end);
+    for (let from = end - 1; from >= 0 && depthAt(from) >= level; from -= 1) {
+      if (depthAt(from) > level) continue;
+      const match = FUNCTION_BEFORE.exec(field.getValue(from, end, "latex"));
+      if (!match) continue;
+      // The bracket that closes last must be the one that opened first.
+      let depth = 0;
+      const crossed = [...match[4].matchAll(/\\(left|right)(?![a-z])/g)]
+        .some(([, side]) => (depth += side === "left" ? 1 : -1) < 0);
+      if (crossed || depth !== 0) continue;
+      field.selection = {ranges: [[from, end]], direction: "forward"};
+      return true;
+    }
+    return false;
+  }
+
+  function DivideByTyping(event) {
+    const field = event.currentTarget;
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!SelectFunctionBefore(field)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    field.insert("\\frac{#@}{#?}", {
+      format: "latex", insertionMode: "replaceSelection", selectionMode: "placeholder",
+    });
+  }
+
   function InitToolbar() {
     let edtActive = g_mapFields.function;
     g_ctl.cmdReset.addEventListener("click", () => { edtActive = g_mapFields.function; });
@@ -677,6 +720,7 @@
           if (!edtActive.getValue()) szFormula = "x^2";
           else if (!edtActive.selectionIsCollapsed) szFormula = "\\left(#0\\right)^2";
         }
+        if (szFormula.startsWith("\\frac{#@}")) SelectFunctionBefore(edtActive);
         edtActive.insert(szFormula, {
           format: "latex", insertionMode: "replaceSelection", selectionMode: "placeholder",
         });
@@ -700,7 +744,19 @@
       field.setAttribute("aria-label", field.closest(".field").querySelector("label").textContent);
       // MathLive turns "in" into the "element of" sign, so "inf" became "∈ f".
       // Here "inf" means infinity, as in the desktop editor.
-      field.inlineShortcuts = {...field.inlineShortcuts, inf: "\\infty"};
+      // It also turns floor, ceil and mod into signs whose brackets take in too much.
+      field.inlineShortcuts = {
+        ...field.inlineShortcuts,
+        inf: "\\infty",
+        // The default asks for a base, so log(x) became the logarithm with base (x).
+        log: "\\log",
+        floor: "\\operatorname{floor}",
+        ceil: "\\operatorname{ceil}",
+        mod: "\\operatorname{mod}",
+        // Without these, atan(x) is read as a·tan(x).
+        ...INVERSE_NAMES,
+      };
+      field.addEventListener("keydown", DivideByTyping, {capture: true});
       field.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();

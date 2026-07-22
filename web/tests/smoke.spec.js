@@ -258,3 +258,31 @@ test("step preview, graph panels and numerical comparison", async ({page}) => {
   await page.selectOption("#method", "Gaussian Quadrature");
   await expect(page.locator("#delta")).toBeDisabled();
 });
+
+test("special points, step functions and real forms", async ({page}) => {
+  await page.goto("/");
+  await waitReady(page);
+  // Typed as a person would, not set by the script.
+  const summary = async (lower, upper, typed) => {
+    await fill(page, {lower, upper, func: ""});
+    await page.locator("#function").evaluate((field) => field.focus());
+    await page.waitForTimeout(200);
+    await page.keyboard.type(typed, {delay: 60});
+    await calculate(page);
+    await expect(page.locator("#error"), typed).toHaveText("");
+    const data = await snapshot(page, "summary");
+    return JSON.stringify([data.model.exact, data.model.result]);
+  };
+  expect(await summary("0", "2", "1/sqrt(abs(x-1))")).toContain('"latex":"4"');
+  expect(await summary("-1", "1", "x/sin(x)")).toContain("2.1195255");
+  expect(await summary("0", "3", "floor(x)")).toContain('"latex":"3"');
+  expect(await summary("0", "3", "max(x,2)")).toContain("13");
+  expect(await summary("0", "3", "mod(x,2)")).toContain('"latex":"\\\\frac{5}{2}"');
+  // The fraction bar takes the whole sin(x)^2, not only (x)^2.
+  expect(await summary("0", "1", "sin(x)^2/(1+x^2)")).toContain("0.17844789");
+  expect(await summary("0", "inf", "log(x)^2/(1+x^2)")).toMatch(/pi\^\{3\}/);
+  // This used to hold the page's worker for more than half a minute.
+  const started = Date.now();
+  await summary("0", "1", "sin(64*x)^2");
+  expect(Date.now() - started).toBeLessThan(15_000);
+});

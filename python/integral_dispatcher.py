@@ -18,6 +18,8 @@ def run_auto(path, context, *, timeout=None, cancel=None):
         try:
             out = calculation.exact_attempt(context, timeout=timeout, cancel=cancel)
             result = calculation.finish_exact(path, context, out, cancel=cancel)
+            if calculation.written_with_i(path, result):
+                result = _real_form(path, context, result, cancel)
         except SymbolicTimeoutError:
             if not calculation.falls_back_on_timeout(path, context):
                 raise
@@ -42,6 +44,27 @@ def run_auto(path, context, *, timeout=None, cancel=None):
                 closed_form=False,
             )
     return {**result, "analysis": analysis}
+
+
+def _real_form(path, context, result, cancel):
+    """A real value that SymPy wrote with i, as a product of powers of pi when it is one.
+
+    Runs in the page's worker, so only the search that takes milliseconds is used.
+    """
+    from value_recognition import _identify
+
+    try:
+        number = calculation.numerical_fallback_result(context, path, cancel=cancel)
+    except ValueError:
+        return result
+    value = number["numeric"][0] if path == "improper" else number["numeric_value"]
+    try:
+        form = _identify(
+            context["resolved_func"], context["lower"], context["upper"], value, products_only=True
+        )
+    except Exception:
+        form = None
+    return {**number, "recognized": form} if form else result
 
 
 def _teaching(context):
