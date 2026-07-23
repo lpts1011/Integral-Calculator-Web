@@ -72,6 +72,15 @@ LABEL_KEYS = (
     "step_transformed",
     "step_partial_fractions",
     "step_rewrite",
+    "step_identity",
+    "step_conjugate",
+    "step_product_rule",
+    "step_keep_sign",
+    "step_split_sign",
+    "step_piece_value",
+    "step_split_jump",
+    "step_split_pole",
+    "step_diverges",
     "step_back_substitute",
     "step_parts",
     "step_parts_formula",
@@ -309,7 +318,8 @@ def recognize(context: dict, candidate: dict):
             context["resolved_func"], context["lower"], context["upper"], candidate["numeric_value"]
         )
         if form:
-            record = dict(candidate, raw_type="recognized", raw=form)
+            integral = {key: context[key] for key in ("resolved_func", "lower", "upper")}
+            record = dict(candidate, **integral, raw_type="recognized", raw=form)
             variable = context.get("variable", "x")
             found = {
                 "model": build_result_summary(record),

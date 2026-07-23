@@ -132,3 +132,27 @@ test.describe("phone width", () => {
     }
   });
 });
+
+test("the steps show a course method, limits and why an integral diverges", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  const run = async (func, lower, upper) => {
+    await fill(page, {func, lower, upper});
+    await calculate(page);
+    return (await snapshot(page, "steps")).model.methods[0];
+  };
+  const steps = page.frameLocator("#steps");
+
+  const conjugate = await run("1/(1+sin(x))", "", "");
+  expect(conjugate.steps.map((step) => step.key)).toContain("step_conjugate");
+  await expect(steps.getByText("Multiply by the conjugate")).toBeVisible();
+
+  const pieces = await run("1/(5+4*cos(x))", "0", "2*pi");
+  expect(pieces.steps.map((step) => step.key)).toContain("step_split_jump");
+  await expect(steps.getByText("Split where the antiderivative jumps")).toBeVisible();
+
+  const divergent = await run("1/x", "1", "inf");
+  expect(divergent.label).toBe("Why it diverges");
+  await expect(steps.getByText("There is no finite limit")).toBeVisible();
+  expect((await snapshot(page, "summary")).model.result.text_key).toBe("divergent");
+});

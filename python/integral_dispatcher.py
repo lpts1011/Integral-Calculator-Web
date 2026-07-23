@@ -106,13 +106,13 @@ def _definite(path, context, timeout, cancel, asked, analysis):
         result = calculation.numerical_fallback_result(context, path, cancel=cancel)
     if result is None:
         raise failure
-    if calculation.written_with_i(path, result):
+    if calculation.hard_to_read(path, result):
         return _real_form(path, context, result, cancel)
     return result
 
 
 def _real_form(path, context, result, cancel):
-    """A real value that SymPy wrote with i, as a known constant when it is one."""
+    """A real value that SymPy wrote with i or a Meijer function, as a known constant when it is one."""
     from value_recognition import _identify
 
     try:

@@ -1,6 +1,7 @@
-"""A time limit for work that has none of its own, for the browser's single thread.
+"""A time limit for work that has none of its own, inside one process.
 
-There is no second process or signal to stop SymPy there. Python's monitoring calls
+In the browser, and for the steps in the desktop app, there is no second process or
+signal to stop SymPy. Python's monitoring calls
 back when chosen functions start; these are the ones SymPy cannot do any algebra
 without, so the clock is read often and ordinary work is hardly slower.
 """
@@ -8,6 +9,7 @@ without, so the clock is read often and ordinary work is hardly slower.
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from functools import lru_cache
@@ -65,11 +67,14 @@ def time_limit(seconds):
     if monitoring.get_tool(tool) is not None:
         yield limit  # Inside another limit, which counts.
         return
-    deadline = time.monotonic() + seconds
+    deadline, owner = time.monotonic() + seconds, threading.get_ident()
 
     def look(_code, _offset, now=time.monotonic):
-        if now() > deadline and not limit.reached:
+        # Other threads run the same functions; only this one is timed.
+        nonlocal deadline
+        if now() > deadline and threading.get_ident() == owner:
             limit.reached = True
+            deadline = now() + 0.5  # Again, if something in between has caught it.
             raise OutOfTime
 
     monitoring.use_tool_id(tool, "time limit")
