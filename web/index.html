@@ -59,9 +59,15 @@
             <label for="function" id="function-label">$func</label>
             <math-field id="function" aria-labelledby="function-label" math-virtual-keyboard-policy="auto"></math-field>
           </div>
-          <span class="differential" aria-hidden="true">dx</span>
+          <div class="field differential" data-slot="variable" title="$variable">
+            <label class="visually-hidden" for="variable" id="variable-label">$variable</label>
+            <span aria-hidden="true">d</span>
+            <math-field id="variable" aria-labelledby="variable-label" math-virtual-keyboard-policy="auto">x</math-field>
+          </div>
         </div>
-        <div class="field" data-slot="parameters">
+        <!-- A row for each other letter in the function. The hidden field keeps them as text. -->
+        <div class="parameter-rows" id="parameter-rows"></div>
+        <div class="field" data-slot="parameters" hidden>
           <label for="parameters" id="parameters-label">$parameters</label>
           <math-field id="parameters" aria-labelledby="parameters-label" math-virtual-keyboard-policy="auto"></math-field>
         </div>

@@ -30,10 +30,10 @@ function number(result) {
   return match ? Number(match[1]) : null;
 }
 
-// The error estimate printed after the value, or 0.
+// The error estimate printed after the value, as in \pm 4.68 \cdot 10^{-10}, or 0.
 function band(result) {
-  const match = /\\pm\s*([0-9.]+(?:e[+-]?[0-9]+)?)/.exec((result && result.latex) || "");
-  return match ? Number(match[1]) : 0;
+  const match = /\\pm\s*([0-9.]+)(?:\s*\\cdot\s*10\^\{(-?[0-9]+)\})?/.exec((result && result.latex) || "");
+  return match ? Number(`${match[1]}e${match[2] || 0}`) : 0;
 }
 
 function sameDigits(a, b) {

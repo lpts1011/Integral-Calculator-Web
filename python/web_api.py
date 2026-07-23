@@ -16,6 +16,7 @@ import examples as example_data
 from calculation import AUTO_METHOD, NUMERICAL_METHODS
 from error_utils import friendly_error_message, is_cancellation
 from i18n import ui_text
+from parameter_utils import assignment_texts, parameter_names, parse_parameter_assignments
 from result_presenter import (
     build_methods,
     build_result_summary,
@@ -28,6 +29,7 @@ from symbolic_methods import (
     symbolic_timeout_message,
 )
 from tab2_logic import prepare_tab2_inputs
+from variable_names import present, swap_math, swap_prose, variable_from
 
 from math_editor.syntax import FieldRole, calculator_to_asciimath, normalize_mathlive_text
 
@@ -48,6 +50,7 @@ LABEL_KEYS = (
     "total_time",
     "integration_steps",
     "no_result",
+    "stale_note",
     "not_available",
     "exact_too_complex",
     "divergent",
@@ -112,11 +115,13 @@ def _field_text(value: str, role: FieldRole) -> str:
     return state.calculator_text if state.status == "valid" else raw
 
 
-def _error_text(error: Exception, function: str, lower: str, upper: str) -> str:
+def _error_text(
+    error: Exception, function: str, lower: str, upper: str, variable: str = "x"
+) -> str:
     message = friendly_error_message(
         error, function, lower, upper, table=ui_text("English").get("message_text")
     )
-    return ERROR_PREFIX + message
+    return ERROR_PREFIX + swap_prose(message, variable)
 
 
 def labels() -> dict[str, str]:
@@ -125,6 +130,39 @@ def labels() -> dict[str, str]:
 
 
 FIXED = {"Rectangle", "Trapezoidal", "Simpson", "Simpson 3/8", "Monte Carlo"}
+
+
+def _parameters(texts: dict[str, str], variable: str) -> list[dict]:
+    """A row for each parameter: its name, its value as written, and as a number or None."""
+    rows = []
+    for name, text in texts.items():
+        inner = swap_math(name, variable)
+        try:
+            value = float(parse_parameter_assignments(f"{inner}={text}")[inner])
+        except Exception:
+            value = None
+        rows.append({"name": name, "text": text, "value": value})
+    return rows
+
+
+def letters(request: dict) -> list[dict] | None:
+    """The parameters of the function: every letter but the variable, with its value.
+
+    A new letter gets the value it had before (``remembered``) or 1. None means
+    that the function is half-typed, so the page keeps the rows it has.
+    """
+    function = _field_text(request.get("function", ""), FieldRole.EXPRESSION)
+    given = _field_text(request.get("parameters", ""), FieldRole.PARAMETERS)
+    try:
+        variable = variable_from(request.get("variable", ""))
+    except ValueError:
+        variable = "x"
+    names = parameter_names(swap_math(function, variable))
+    if names is None:
+        return None
+    known = {**(request.get("remembered") or {}), **assignment_texts(given)}
+    names = [swap_math(name, variable) for name in names]
+    return _parameters({name: str(known.get(name, "1")) for name in names}, variable)
 
 
 def preview(request):
@@ -137,7 +175,10 @@ def preview(request):
             _field_text(request["lower"], FieldRole.BOUND),
             _field_text(request["upper"], FieldRole.BOUND),
             request.get("delta", ""),
-            _field_text(request["function"], FieldRole.EXPRESSION),
+            swap_math(
+                _field_text(request["function"], FieldRole.EXPRESSION),
+                variable_from(request.get("variable", "")),
+            ),
         )
     except Exception:
         return ""
@@ -150,8 +191,22 @@ def start(request: dict) -> dict:
     lower = _field_text(request.get("lower", ""), FieldRole.BOUND)
     upper = _field_text(request.get("upper", ""), FieldRole.BOUND)
     method = request.get("method") or AUTO_METHOD
+    variable, rows = "x", None
     try:
-        context = calculation.read_context(function, parameters, lower, upper)
+        variable = variable_from(request.get("variable", ""))
+        rows = letters(request)
+        if rows is not None:
+            parameters = ", ".join(f"{row['name']}={row['text']}" for row in rows)
+        # Everything below works in x: see variable_names.
+        names = [name for name in assignment_texts(parameters) if len(name) > 1]
+        context = calculation.read_context(
+            swap_math(function, variable, names),
+            swap_math(parameters, variable, names),
+            lower,
+            upper,
+        )
+        context["variable"] = variable
+        context["typed_func"] = function
         context["engine"] = request.get("engine", "auto") if method == AUTO_METHOD else "auto"
         context["delta"] = request.get("delta", "") if method in FIXED else ""
         path = calculation.choose_path(method, context)
@@ -168,8 +223,9 @@ def start(request: dict) -> dict:
                 params_text=context["params_text"],
             )
     except Exception as exc:
-        return {"error": _error_text(exc, function, lower, upper)}
+        return {"error": _error_text(exc, function, lower, upper, variable), "parameters": rows}
     return {
+        "parameters": rows,
         "path": path,
         "needs_exact": path != "numerical",
         "context": context,
@@ -191,33 +247,41 @@ def timeout_message(context: dict, path: str, seconds=None) -> str | None:
         seconds = int(seconds)
     error = SymbolicTimeoutError(symbolic_timeout_message(seconds))
     return _error_text(
-        error, context.get("input_func", ""), context.get("lower", ""), context.get("upper", "")
+        error,
+        context.get("typed_func", context.get("input_func", "")),
+        context.get("lower", ""),
+        context.get("upper", ""),
+        context.get("variable", "x"),
     )
 
 
 # One calculation at a time per worker. Keep symbolic objects inside Python.
 _last_lesson = None
+_last_variable = "x"
 
 
 def alternatives():
-    return build_methods(_last_lesson) if _last_lesson else []
+    return present(build_methods(_last_lesson), _last_variable) if _last_lesson else []
 
 
 def payload(path: str, result, context: dict) -> dict:
     record = calculation.build_record(path, result, context)
     plot = calculation.plot_request(path, result, context)
-    global _last_lesson
+    global _last_lesson, _last_variable
+    variable = _last_variable = context.get("variable", "x")
     lessons = build_methods(record, alternatives=False) if supports_symbolic_steps(record) else []
+    lessons = present(lessons, variable)
     _last_lesson = record if lessons and not record.get("substitution") else None
     result_payload = {
         "methods": lessons,
         "can_extend": _last_lesson is not None,
-        "model": build_result_summary(record),
+        "model": present(build_result_summary(record), variable),
         "labels": labels(),
         "theme": THEME_NAME,
         "steps": lessons[0]["steps"] if lessons else [],
         "plot": list(plot) if plot is not None else None,
-        "display": record["display_value"],
+        "variable": variable,
+        "display": swap_math(str(record["display_value"]), variable),
     }
 
     if path == "numerical" and plot is not None:
@@ -246,7 +310,12 @@ def recognize(context: dict, candidate: dict):
         )
         if form:
             record = dict(candidate, raw_type="recognized", raw=form)
-            return {"model": build_result_summary(record), "steps": build_symbolic_steps(record)}
+            variable = context.get("variable", "x")
+            found = {
+                "model": build_result_summary(record),
+                "steps": build_symbolic_steps(record),
+            }
+            return present(found, variable)
     except Exception:
         pass
     return None
@@ -261,9 +330,10 @@ def _guarded(context: dict, work) -> dict:
         return {
             "error": _error_text(
                 exc,
-                context.get("input_func", ""),
+                context.get("typed_func", context.get("input_func", "")),
                 context.get("lower", ""),
                 context.get("upper", ""),
+                context.get("variable", "x"),
             )
         }
 
@@ -330,7 +400,9 @@ def compare(context, path):
                 "rows": [
                     [
                         r["name"],
-                        "—" if r["verdict"] == "failed" else r["result"],
+                        "—"
+                        if r["verdict"] == "failed"
+                        else swap_math(str(r["result"]), context.get("variable", "x")),
                         r["verdict"].replace("_", " "),
                         f"{r['time']:.3f} s",
                     ]
@@ -369,7 +441,7 @@ def compare(context, path):
     return _guarded(context, work)
 
 
-def graph_svg(plot: list) -> str | None:
+def graph_svg(plot: list, variable: str = "x") -> str | None:
     """The graph as SVG text, or None when nothing could be drawn."""
     import matplotlib
 
@@ -393,7 +465,7 @@ def graph_svg(plot: list) -> str | None:
         canvas,
         theme,
         split_points=points,
-        labels=ui_text("English"),
+        labels={**ui_text("English"), "variable": variable},
     )
     if not drawn:
         return None

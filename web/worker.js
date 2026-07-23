@@ -7,7 +7,8 @@
 //   {type: "exact", id, context, path}
 //   {type: "fallback", id, context, path}
 //   {type: "numerical", id, context, method}
-//   {type: "graph", id, plot}
+//   {type: "graph", id, plot, variable}
+//   {type: "letters", id, request}          the parameters in the function
 // Messages to the page:
 //   {type: "progress", text}                one of the page's status texts
 //   {type: "ready", info}                   info: {methods, examples, labels, empty}
@@ -182,6 +183,8 @@ async function handle(message) {
     case "compare":
       await needScipy(STATUS.calculating);
       return callPython("compare", [message.context, message.path]);
+    case "letters":
+      return callPython("letters", [message.request]);
     case "start":
       return callPython("start", [message.request]);
     case "exact":
@@ -198,7 +201,7 @@ async function handle(message) {
     case "graph":
       await needScipy(STATUS.graph);
       await loadMatplotlib();
-      return callPython("graph_svg", [message.plot]);
+      return callPython("graph_svg", [message.plot, message.variable || "x"]);
     default:
       throw new Error(`unknown message type: ${message.type}`);
   }

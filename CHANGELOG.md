@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [9.3] - 2026-12-23
+
+### Added
+
+- The letter after d can be changed. ∫ x·t² dt integrates over t with x as a constant. The answer, the steps and the graph use the chosen letter, which can also be Greek, such as θ. An empty box means x.
+- A new icon, the same as the desktop app's: an integral sign beside a curve and the area under it, on plain dark blue.
+- Each other letter in the function gets a row under the integral, with a value that can be typed (also as pi, sqrt(2) or 1/3) or dragged. It replaces the Parameters field. A new letter starts at 1, and a new value gives a new result at once.
+
+### Changed
+
+- A result that no longer matches the inputs is dimmed and says so.
+- The analysis is under the results, so the steps have more room.
+- Error estimates are written as 4.68·10⁻¹⁰ instead of 4.68e−10.
+
 ## [9.2] - 2026-12-23
 
 ### Added
