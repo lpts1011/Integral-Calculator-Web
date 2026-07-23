@@ -307,6 +307,34 @@ def auto_result(path: str, context: dict[str, str], *, timeout: float | None, ca
     return integral_dispatcher.run_auto(path, context, timeout=timeout, cancel=cancel)
 
 
+def _with_external_answer(path: str, result: dict, form: str, source: str) -> dict:
+    """The unevaluated result, completed with a checked external exact form."""
+    from solving.parsing.solving_parser import parse_expr
+
+    expr = parse_expr(form)
+    if path == "improper":
+        return {**result, "type": "exact", "expr": expr, "exact_source": source}
+    if result.get("kind") == "indefinite":
+        from formatting import pretty_math_str
+
+        return {
+            **result,
+            "raw_result": form,
+            "raw_type": "exact",
+            "closed_form": True,
+            "display_str": pretty_math_str(expr),
+            "exact_source": source,
+        }
+    display = format_result_for_display(expr)["display"]
+    return {
+        **result,
+        "raw_result": form,
+        "raw_type": "exact",
+        "display_str": display,
+        "exact_source": source,
+    }
+
+
 def run_numerical(method: str, context: dict[str, str], *, cancel=None, delta_text="") -> tuple:
     """Run a numerical method; return ``(inputs, (value, error, segments))``.
 
@@ -360,6 +388,7 @@ def build_record(path: str, result, context: dict[str, str]) -> dict[str, object
         "analysis",
         "by_symmetry",
         "decided_by",
+        "rule",
     ):
         if key in result:
             record[key] = result[key]

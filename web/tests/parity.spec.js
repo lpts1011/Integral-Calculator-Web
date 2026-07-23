@@ -79,6 +79,10 @@ test.describe.serial("parity", () => {
 
       expect(want.exact).toBeDefined();
       expect(model.exact).toBeDefined();
+      // The value must be the same; which engine found it first may differ.
+      for (const exact of [model.exact, want.exact]) {
+        if (exact.note_key === "rules_note") delete exact.note_key;
+      }
       if (JSON.stringify(model.exact) !== JSON.stringify(want.exact)) {
         // Only a listed timeout fallback may lose the exact answer.
         expect(Object.keys(allowed), "allowed fallback").toContain(item.label);
