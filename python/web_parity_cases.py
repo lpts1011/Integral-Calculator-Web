@@ -10,6 +10,27 @@ from examples import EXAMPLES
 
 EXTRA_CASES = (
     {
+        "label": "nested real cube roots",
+        "function": "(x^(1/3)-1)^(1/3)",
+        "lower": "0",
+        "upper": "1",
+    },
+    {"label": "cube root across zero", "function": "x^(1/3)", "lower": "-1", "upper": "8"},
+    {
+        "label": "real cube root on the negative axis",
+        "function": "x^(1/3)",
+        "lower": "-1",
+        "upper": "0",
+        "method": "Adaptive Gauss-Kronrod",
+    },
+    {
+        "label": "odd roots in parameters and limits",
+        "function": "a*x",
+        "parameters": "a=(-8)^(1/3)",
+        "lower": "(-8)^(1/3)",
+        "upper": "0",
+    },
+    {
         "label": "oscillatory Gaussian",
         "function": "exp(-100000000*x^2)*cos(100*x)",
         "lower": "-1",
