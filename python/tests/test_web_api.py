@@ -50,6 +50,14 @@ class WebApiTests(unittest.TestCase):
         self.assertIsNone(out["model"]["elapsed"])
         self.assertEqual(out["theme"], "Classic")
 
+    def test_mathlive_nested_odd_roots_and_graph(self):
+        started = web_api.start(request(function="root(3)(root(3)(x)-1)"))
+        self.assertNotIn("error", started)
+        result = web_api.exact(started["context"], started["path"])
+        self.assertNotIn("error", result)
+        self.assertAlmostEqual(float(result["display"].removeprefix("≈ ")), -81 / 140, places=8)
+        self.assertIn("<svg", web_api.graph_svg(result["plot"]))
+
     def test_invalid_input_message(self):
         out = web_api.start(request(function="sin("))
         self.assertIn("error", out)
