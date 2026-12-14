@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# Vendored libraries keep their upstream style.
+extend-exclude = ["python/solving", "web/dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+# The formatter sets line length; long strings and URLs may stay on one line.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["calengine", "solving", "locales", "math_editor"]
