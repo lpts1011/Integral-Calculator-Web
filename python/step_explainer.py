@@ -1,0 +1,191 @@
+from error_utils import translate_message
+from formatting import pretty_math_str
+from math_extensions import convergence_report, verify_antiderivative
+from parser_utils import parse_input_to_solving, x_sym
+from symbolic_methods import indefinite_integral
+
+from solving.integrals.integrals import Integral
+from solving.printing.str import sstr
+from solving.simplify.simplify import simplify
+
+STEPS_UNAVAILABLE_MESSAGE = "Antiderivative not found, N/A"
+DIVERGENT_MESSAGE = "The integral diverges on this interval, so there are no steps to show."
+DISCONTINUOUS_MESSAGE = (
+    "The antiderivative found is not continuous on this interval, so F(b) - F(a) "
+    "does not give the integral; no steps are shown."
+)
+
+
+def build_steps_for_record(record, table=None):
+    """Plain-text steps for a history record, in the language of ``table``
+    (a MESSAGE_TEXT dictionary; None keeps English)."""
+    return translate_message(_build_steps(record), table)
+
+
+def ftc_matches_result(record, difference):
+    """False when F(b) - F(a) is not the integral the calculator found.
+
+    An antiderivative with a jump inside the interval gives a wrong difference:
+    for 1/(2 + cos x) on [0, 2π] it gives 0, while the integral is 2π/√3.
+    """
+    expected = record.get("numeric_value")
+    if expected is None:
+        return True
+    try:
+        value = complex(difference.evalf())
+    except (TypeError, ValueError):
+        return False
+    if abs(value.imag) > 1e-9 * max(1.0, abs(value.real)):
+        return False
+    return abs(value.real - float(expected)) <= 1e-6 * max(1.0, abs(float(expected)))
+
+
+def _build_steps(record):
+    if not record:
+        return "No calculation result is available. Run a calculation first."
+
+    record_type = record.get("type", "")
+    if record_type == "definite":
+        return _definite_steps(record)
+    if record_type == "indefinite":
+        return _indefinite_steps(record)
+    if record_type == "numerical":
+        return _numerical_steps(record)
+    if record_type == "improper":
+        return _improper_steps(record)
+    if record_type == "comparison":
+        return _comparison_steps(record)
+    return _generic_steps(record)
+
+
+def _steps_not_available(record):
+    raw_type = str(record.get("raw_type", "")).lower()
+    raw = str(record.get("raw", ""))
+    display = str(record.get("display", ""))
+    combined = f"{raw} {display}".lower()
+    return raw_type == "unevaluated" or "integral(" in raw.lower() or "no closed-form" in combined
+
+
+def _definite_steps(record):
+    if str(record.get("raw_type", "")).lower() == "divergent":
+        return DIVERGENT_MESSAGE
+    if _steps_not_available(record):
+        return STEPS_UNAVAILABLE_MESSAGE
+    func = record.get("resolved_func") or record.get("func", "")
+    lower = record.get("lower", "")
+    upper = record.get("upper", "")
+    lines = [
+        "Definite Integral Steps",
+        f"1. Function: f(x) = {record.get('shown_func') or record.get('func')}",
+        f"2. Interval: [{lower}, {upper}]",
+    ]
+    try:
+        lower_expr = parse_input_to_solving(str(lower))
+        upper_expr = parse_input_to_solving(str(upper))
+        antiderivative = indefinite_integral(func)
+        if isinstance(antiderivative, Integral) or antiderivative.has(Integral):
+            return STEPS_UNAVAILABLE_MESSAGE
+        upper_value = simplify(antiderivative.subs(x_sym, upper_expr))
+        lower_value = simplify(antiderivative.subs(x_sym, lower_expr))
+        result = simplify(upper_value - lower_value)
+        if not ftc_matches_result(record, result):
+            return DISCONTINUOUS_MESSAGE
+        lines.extend(
+            [
+                f"3. Antiderivative: F(x) = {pretty_math_str(antiderivative)}",
+                f"4. Substitute upper limit: F({upper}) = {pretty_math_str(upper_value)}",
+                f"5. Substitute lower limit: F({lower}) = {pretty_math_str(lower_value)}",
+                f"6. Difference: F({upper}) - F({lower}) = {pretty_math_str(result)}",
+            ]
+        )
+    except Exception:
+        return STEPS_UNAVAILABLE_MESSAGE
+    lines.append(f"Final displayed result: {record.get('raw', record.get('display', ''))}")
+    return "\n".join(lines)
+
+
+def _indefinite_steps(record):
+    if _steps_not_available(record):
+        return STEPS_UNAVAILABLE_MESSAGE
+    func = record.get("resolved_func") or record.get("func", "")
+    lines = [
+        "Indefinite Integral Steps",
+        f"1. Function: f(x) = {record.get('shown_func') or record.get('func')}",
+    ]
+    try:
+        antiderivative = indefinite_integral(func)
+        if isinstance(antiderivative, Integral) or antiderivative.has(Integral):
+            return STEPS_UNAVAILABLE_MESSAGE
+        verification = verify_antiderivative(func, sstr(antiderivative))
+        lines.extend(
+            [
+                f"2. Antiderivative: F(x) = {pretty_math_str(antiderivative)} + C",
+                "3. Differentiate to verify:",
+                f"   d/dx F(x) - f(x) = {verification['difference']}",
+                f"4. Verification: {'passed' if verification['ok'] else 'needs review'}",
+            ]
+        )
+    except Exception:
+        return STEPS_UNAVAILABLE_MESSAGE
+    return "\n".join(lines)
+
+
+def _numerical_steps(record):
+    lines = [
+        "Numerical Integration Summary",
+        f"1. Function: f(x) = {record.get('shown_func') or record.get('func')}",
+        f"2. Interval: [{record.get('lower')}, {record.get('upper')}]",
+        f"3. Method: {record.get('method')}",
+        f"4. Approximation: {record.get('raw')}",
+    ]
+    if record.get("error") is not None:
+        lines.append(f"5. Error estimate: {record['error']}")
+    if record.get("segments"):
+        lines.append(f"6. Segments used: {len(record['segments'])}")
+    return "\n".join(lines)
+
+
+def _improper_steps(record):
+    lines = [
+        "Improper Integral / Convergence Steps",
+        f"1. Function: f(x) = {record.get('shown_func') or record.get('func')}",
+        f"2. Interval: [{record.get('lower')}, {record.get('upper')}]",
+        "3. Convergence check:",
+    ]
+    try:
+        report = convergence_report(
+            record.get("resolved_func") or record.get("func", ""),
+            str(record.get("lower", "")),
+            str(record.get("upper", "")),
+        )
+        lines.append(f"   {report['summary']}")
+    except Exception as exc:
+        lines.append(f"   Unable to build convergence explanation: {exc}")
+    lines.append(f"Final displayed result: {record.get('raw', record.get('display', ''))}")
+    return "\n".join(lines)
+
+
+def _comparison_steps(record):
+    rows = record.get("raw") or []
+    lines = [
+        "Numerical Method Comparison Summary",
+        f"1. Function: f(x) = {record.get('shown_func') or record.get('func')}",
+        f"2. Interval: [{record.get('lower')}, {record.get('upper')}]",
+        "3. Method results:",
+    ]
+    for row in rows:
+        lines.append(
+            f"   - {row.get('method')}: result={row.get('result')}, "
+            f"error={row.get('error')}, status={row.get('status')}"
+        )
+    return "\n".join(lines)
+
+
+def _generic_steps(record):
+    return "\n".join(
+        [
+            "Calculation Summary",
+            record.get("display", ""),
+            f"Raw result: {record.get('raw', '')}",
+        ]
+    )

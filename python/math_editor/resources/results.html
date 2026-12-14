@@ -1,0 +1,220 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light">
+  <script src="./mathlive.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #ffffff;
+      --fg: #000000;
+      --muted: #404040;
+      --border: #c8c8c8;
+      --accent: #000080;
+      --field-border: #808080;
+      --soft: #e0e0e0;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--fg); }
+    body { padding: 0; font: 13px/1.45 "Courier New", Courier, monospace; }
+    /* One row per value (label left, value right) so each value gets the full
+       width of a narrow column; three columns once the view is wide. */
+    .summary {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      border: 2px inset var(--field-border);
+      background: var(--bg);
+    }
+    .summary-item {
+      min-width: 0;
+      display: grid;
+      grid-template-columns: 17ch minmax(0, 1fr);
+      border-bottom: 1px solid var(--border);
+    }
+    .summary-item:last-child { border-bottom: 0; }
+    .label, .step-number {
+      display: flex;
+      align-items: center;
+      background: #c0c0c0;
+      border: 1px solid;
+      border-color: white #808080 #808080 white;
+      padding: 5px 7px;
+      font-weight: bold;
+    }
+    @media (max-width: 400px) {
+      .summary-item { display: block; }
+      .label { padding: 2px 5px; }
+    }
+    @media (min-width: 760px) {
+      .summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(120px, .55fr); }
+      .summary-item { display: block; border-bottom: 0; border-right: 1px solid var(--border); }
+      .summary-item:last-child { border-right: 0; }
+    }
+    .value { min-height: 39px; padding: 3px 8px; display: grid; align-items: center; overflow-x: auto; }
+    .value .step-detail { white-space: normal; font-size: 12px; }
+    #result math-field { color: var(--accent); }
+    .time-value { font-size: 16px; font-variant-numeric: tabular-nums; }
+    math-field {
+      display: block;
+      min-width: min-content;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--fg);
+      font-size: 20px;
+      pointer-events: none;
+      --caret-color: transparent;
+      --selection-background-color: transparent;
+    }
+    math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle) { display: none; }
+    #steps { margin-top: 12px; scroll-margin-top: 8px; border: 2px inset var(--field-border); }
+    .section-title { margin: 0; padding: 3px 7px; color: white; background: var(--accent); font-size: 13px; }
+    .state { padding: 12px; }
+    .step {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr);
+      border-bottom: 1px solid var(--border);
+    }
+    .step:last-child { border-bottom: 0; }
+    .step-number { justify-content: center; align-items: start; padding-top: 6px; }
+    .step > div + div { padding: 5px 9px; overflow-x: auto; }
+    .step-title { font-weight: bold; color: var(--accent); }
+    .step-detail, .state, .plain-value { color: var(--muted); }
+    .step math-field { font-size: 18px; }
+    [hidden] { display: none !important; }
+    /* The same page is shown twice: the summary beside the calculator, and the
+       steps section (and anything below it) under the graph. */
+    body[data-part="summary"] #steps { display: none !important; }
+    body[data-part="steps"] .summary { display: none; }
+    body[data-part="steps"] #steps { margin-top: 0; }
+  </style>
+</head>
+<body>
+  <section class="summary">
+    <div class="summary-item"><div class="label" id="exact-label"></div><div class="value" id="exact"></div></div>
+    <div class="summary-item"><div class="label" id="result-label"></div><div class="value" id="result"></div></div>
+    <div class="summary-item"><div class="label" id="time-label"></div><div class="value time-value" id="elapsed"></div></div>
+  </section>
+  <section id="steps" hidden>
+    <h2 class="section-title" id="steps-label"></h2>
+    <div id="steps-content"></div>
+  </section>
+  <script>
+  (() => {
+    let current = null;
+
+    function setMath(container, item, labels) {
+      container.replaceChildren();
+      if (item && item.latex) {
+        const field = document.createElement('math-field');
+        field.readOnly = true;
+        field.setAttribute('read-only', '');
+        field.setAttribute('tabindex', '-1');
+        field.setValue(item.latex, {format: 'latex', silenceNotifications: true});
+        container.appendChild(field);
+        if (item.detail) {
+          const detail = document.createElement('div');
+          detail.className = 'step-detail';
+          detail.textContent = item.detail;
+          container.appendChild(detail);
+        }
+        return;
+      }
+      const text = document.createElement('span');
+      text.className = 'plain-value';
+      text.textContent = item && item.text_key ? labels[item.text_key] : (item && item.text) || '';
+      container.appendChild(text);
+    }
+
+    function renderSteps(model, labels, part) {
+      const section = document.getElementById('steps');
+      const content = document.getElementById('steps-content');
+      const state = model.steps_state || 'hidden';
+      // The steps view always shows its section, with a hint before any result.
+      section.hidden = state === 'hidden' && part !== 'steps';
+      content.replaceChildren();
+      // "hidden" means no steps: before any result that is a hint to calculate,
+      // after one (say a divergent integral) it says the steps are not available.
+      const messages = {
+        hidden: model.has_result ? 'steps_unavailable' : 'steps_empty',
+        loading: 'steps_loading', unavailable: 'steps_unavailable',
+      };
+      if (state in messages) {
+        const message = document.createElement('div');
+        message.className = 'state';
+        message.textContent = labels[messages[state]];
+        content.appendChild(message);
+        return;
+      }
+      const list = document.createElement('div');
+      list.className = 'step-list';
+      (model.steps || []).forEach((item, index) => {
+        const row = document.createElement('article');
+        row.className = 'step';
+        const number = document.createElement('div');
+        number.className = 'step-number';
+        number.textContent = String(index + 1);
+        const body = document.createElement('div');
+        const title = document.createElement('div');
+        title.className = 'step-title';
+        title.textContent = labels[item.key] || item.key;
+        const formula = document.createElement('div');
+        setMath(formula, item, labels);
+        body.append(title, formula);
+        if (item.detail_key) {
+          const detail = document.createElement('div');
+          detail.className = 'step-detail';
+          detail.textContent = labels[item.detail_key] || item.detail_key;
+          body.appendChild(detail);
+        }
+        row.append(number, body);
+        list.appendChild(row);
+      });
+      content.appendChild(list);
+    }
+
+    function setData(payload) {
+      current = payload;
+      const {model, labels, theme} = payload;
+      const part = payload.part || 'all';
+      document.documentElement.dataset.theme = theme || '';
+      document.body.dataset.part = part;
+      document.getElementById('exact-label').textContent = labels.exact_result;
+      document.getElementById('result-label').textContent = labels.integral_result;
+      document.getElementById('time-label').textContent = labels.total_time;
+      document.getElementById('steps-label').textContent = labels.integration_steps;
+      setMath(document.getElementById('exact'), model.exact, labels);
+      setMath(document.getElementById('result'), model.result, labels);
+      const elapsed = document.getElementById('elapsed');
+      const timed = model.elapsed != null;
+      // A missing time is a note, not a number: show it like the other notes.
+      elapsed.classList.toggle('time-value', timed);
+      elapsed.classList.toggle('plain-value', !timed);
+      elapsed.textContent = timed ? `${Number(model.elapsed).toFixed(3)} s` : labels.not_available;
+      renderSteps(model, labels, part);
+    }
+
+    // Height of what is shown, so the Qt view can fit it with no blank band.
+    function contentHeight() {
+      const sections = Array.from(document.body.children).filter(
+        (element) => element.tagName !== 'SCRIPT' && getComputedStyle(element).display !== 'none'
+      );
+      const bottom = sections.reduce(
+        (lowest, element) => Math.max(lowest, element.getBoundingClientRect().bottom), 0
+      );
+      return Math.ceil(bottom + window.scrollY + parseFloat(getComputedStyle(document.body).paddingBottom));
+    }
+
+    window.resultWorkspace = {
+      setData,
+      contentHeight,
+      scrollToSteps() {
+        document.getElementById('steps').scrollIntoView({behavior: 'smooth', block: 'start'});
+      },
+      snapshot() { return current; },
+    };
+  })();
+  </script>
+</body>
+</html>
