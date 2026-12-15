@@ -10,6 +10,24 @@ from examples import EXAMPLES
 
 EXTRA_CASES = (
     {
+        "label": "nested roots across both sign changes",
+        "function": "(x^(1/3)-1)^(1/3)",
+        "lower": "-8",
+        "upper": "8",
+    },
+    {
+        "label": "nested roots with reversed bounds",
+        "function": "(x^(1/3)-1)^(1/3)",
+        "lower": "1",
+        "upper": "-1",
+    },
+    {
+        "label": "cube root of cube root across zero",
+        "function": "(x^(1/3))^(1/3) - cos(x)",
+        "lower": "-2",
+        "upper": "1",
+    },
+    {
         "label": "square root of an even numerator",
         "function": "sqrt(x^(2/3))",
         "lower": "-8",
