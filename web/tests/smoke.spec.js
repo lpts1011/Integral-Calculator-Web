@@ -107,6 +107,17 @@ test("bad input", async ({page}) => {
   expect(await exactLatex(page)).toBe("\\frac{1}{3}");
 });
 
+test("Auto labels a numerical recognition after the exact deadline", async ({page}) => {
+  await page.goto("./?exactLimit=0.001");
+  await waitReady(page);
+  await fill(page, {lower: "0", upper: "1", func: "1/(1+x^2)"});
+  await calculate(page);
+  const summary = await snapshot(page, "summary");
+  expect(summary.model.exact.latex).toBe("\\frac{\\pi}{4}");
+  expect(summary.model.exact.note_key).toBe("recognized_note");
+  expect(summary.model.steps.map(step => step.key)).toEqual(["step_recognized"]);
+});
+
 test("cancel and time limit", async ({page}) => {
   await page.goto("./?exactLimit=1");
   await waitReady(page);

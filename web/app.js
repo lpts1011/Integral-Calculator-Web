@@ -389,10 +389,10 @@
     };
   }
 
-  function ExactWithLimit(worker, started, clock) {
+  function CallWithLimit(worker, method, args, clock, limit) {
     return new Promise((resolve, reject) => {
-      const stopTimer = ClockTimer(clock, EXACT_LIMIT_MS, () => resolve(TIMED_OUT));
-      worker.call("exact", {context: started.context, path: started.path}).then(
+      const stopTimer = ClockTimer(clock, limit, () => resolve(TIMED_OUT));
+      worker.call(method, args).then(
         (value) => {
           stopTimer();
           resolve(value);
@@ -431,7 +431,7 @@
 
     let result;
     if (started.needs_exact) {
-      result = await ExactWithLimit(worker, started, clock);
+      result = await CallWithLimit(worker, "exact", {context: started.context, path: started.path}, clock, EXACT_LIMIT_MS);
       if (!live()) return;
       if (result === TIMED_OUT && started.timeout_error) {
         // An indefinite integral has no numerical value: the desktop shows its
@@ -454,6 +454,20 @@
       result = await worker.call("numerical", {context: started.context, method: request.method});
     }
     if (!live()) return;
+    if (result.candidate) {
+      const args = {context: started.context, candidate: result.candidate};
+      const identified = await CallWithLimit(worker, "recognize", args, clock, 2000);
+      if (!live()) return;
+      if (identified === TIMED_OUT) {
+        clock.pause();
+        pool.promote();
+        worker = await ReadyWorker(clock);
+        if (!live()) return;
+        clock.resume();
+      } else if (identified) {
+        Object.assign(result, identified);
+      }
+    }
     const seconds = clock.stop();
     g_app.tmrCalc = null;
 

@@ -20,9 +20,9 @@ Use the [web issue tracker](https://github.com/lpts1011/Integral-Calculator-Web/
 
 ## Publish a web release
 
-1. Update `VERSION` using two numbers such as `8.1`. Update the README and move the changes into a dated section in CHANGELOG.md. The desktop project has its own version numbers.
+1. Update `VERSION` using two numbers such as `8.2`. Update the README and move the changes into a dated section in CHANGELOG.md. The desktop project has its own version numbers.
 2. Open a pull request. Wait for lint, Python and browser checks, then squash merge it. GitHub Actions builds a fresh site on main and deploys it to GitHub Pages.
 3. Check the live version, a calculation with a graph, and an offline reload. The Pages workflow can also be run manually.
-4. Create a GitHub release on the tested commit with a matching tag such as `v8.1` and the dated changelog entry. Attach the static site archive from the Pages build. Preserve the directory structure when serving it over HTTPS or localhost.
+4. Create a GitHub release on the tested commit with a matching tag such as `v8.2` and the dated changelog entry. Attach the static site archive from the Pages build. Preserve the directory structure when serving it over HTTPS or localhost.
 
 Keep the Pyodide lock file and parity constraints in sync when updating scientific libraries. The service worker uses the application version and file hashes to refresh the page and a separate Pyodide cache for the pinned runtime.
