@@ -6,6 +6,8 @@ input takes the same path and gives the same record on either.
 
 from __future__ import annotations
 
+from contextlib import suppress
+
 from formatting import format_result_for_display
 from parameter_utils import display_function_with_parameters, resolve_function_text
 from parser_utils import (
@@ -47,25 +49,23 @@ DIVERGENT = "Divergent"
 def read_context(func_text: str, params_text: str, lower: str, upper: str) -> dict[str, str]:
     """Strip the four inputs and resolve the parameters into the function."""
     func_text, params_text = func_text.strip(), params_text.strip()
-    resolved = resolve_function_text(func_text, params_text)
+    bounds = None
+    if lower.strip() and upper.strip():
+        with suppress(ValueError):
+            bounds = parse_input_to_solving(lower), parse_input_to_solving(upper)
+    resolved = resolve_function_text(func_text, params_text, bounds)
     return {
         "input_func": func_text,
         "params_text": params_text,
-        "resolved_func": _with_real_roots(resolved, lower, upper),
+        "resolved_func": _with_real_roots(resolved, bounds),
         "shown_func": display_function_with_parameters(func_text, params_text),
         "lower": lower.strip(),
         "upper": upper.strip(),
     }
 
 
-def _with_real_roots(resolved: str, lower: str, upper: str) -> str:
-    """The function text with odd roots made real on the interval (definite integrals only)."""
-    try:
-        if not has_complete_limits(lower, upper):
-            return resolved
-        bounds = parse_input_to_solving(lower), parse_input_to_solving(upper)
-    except ValueError:
-        # The calculation reports the limits' problem itself.
+def _with_real_roots(resolved, bounds):
+    if bounds is None:
         return resolved
     expr = evaluate_symbolic_function(resolved)
     real = real_odd_roots(expr, *bounds)
@@ -129,8 +129,18 @@ def auto_result(path: str, context: dict[str, str], *, timeout: float | None, ca
     except SymbolicTimeoutError:
         if not falls_back_on_timeout(path, context):
             raise
-        return numerical_fallback_result(context, path, cancel=cancel)
-    return finish_exact(path, context, out, cancel=cancel)
+        result = numerical_fallback_result(context, path, cancel=cancel)
+    else:
+        result = finish_exact(path, context, out, cancel=cancel)
+    if result.get("raw_type", result.get("type")) != "unevaluated" or not context["lower"]:
+        return result
+    from value_recognition import recognize_value
+
+    value = result["numeric"][0] if path == "improper" else result["numeric_value"]
+    form = recognize_value(context, value, cancel)
+    if form:
+        result = {**result, "recognized": form}
+    return result
 
 
 def run_numerical(method: str, context: dict[str, str], *, cancel=None) -> tuple:
@@ -162,8 +172,14 @@ def build_record(path: str, result, context: dict[str, str]) -> dict[str, object
     if path == "numerical":
         return _numerical_record(result)
     if path == "improper":
-        return _improper_record(result, context)
-    return _exact_record(result, context)
+        record = _improper_record(result, context)
+    else:
+        record = _exact_record(result, context)
+    if result.get("recognized"):
+        record.update(raw_type="recognized", raw=result["recognized"])
+    elif result.get("substitution"):
+        record["substitution"] = result["substitution"]
+    return record
 
 
 def _exact_record(result: dict, context: dict[str, str]) -> dict[str, object]:

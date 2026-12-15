@@ -46,6 +46,10 @@ LABEL_KEYS = (
     "step_bounds",
     "step_substitute",
     "step_simplify",
+    "recognized_note",
+    "step_recognized",
+    "step_substitution",
+    "step_transformed",
     "step_verify",
     "step_improper_limit",
 )
@@ -124,7 +128,7 @@ def timeout_message(context: dict, path: str, seconds=None) -> str | None:
 def payload(path: str, result, context: dict) -> dict:
     record = calculation.build_record(path, result, context)
     plot = calculation.plot_request(path, result, context)
-    return {
+    result_payload = {
         "model": build_result_summary(record),
         "labels": labels(),
         "theme": THEME_NAME,
@@ -132,6 +136,32 @@ def payload(path: str, result, context: dict) -> dict:
         "plot": list(plot) if plot is not None else None,
         "display": record["display_value"],
     }
+
+    if (
+        record["type"] in ("definite", "improper")
+        and record.get("raw_type") == "unevaluated"
+        and record.get("numeric_value")
+    ):
+        result_payload["candidate"] = {
+            key: record.get(key) for key in ("type", "numeric_value", "error")
+        }
+    return result_payload
+
+
+def recognize(context: dict, candidate: dict):
+    """Run inside the browser worker. The page enforces the recognition deadline."""
+    from value_recognition import _identify
+
+    try:
+        form = _identify(
+            context["resolved_func"], context["lower"], context["upper"], candidate["numeric_value"]
+        )
+        if form:
+            record = dict(candidate, raw_type="recognized", raw=form)
+            return {"model": build_result_summary(record), "steps": build_symbolic_steps(record)}
+    except Exception:
+        pass
+    return None
 
 
 def _guarded(context: dict, work) -> dict:
