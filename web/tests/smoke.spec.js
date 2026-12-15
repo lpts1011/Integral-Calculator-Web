@@ -118,6 +118,27 @@ test("shows both applications of integration by parts and collects the original 
   await expect(steps.getByText("Collect the integral terms")).toBeVisible();
 });
 
+test("Rubi rule families render through the browser calculation flow", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  const cases = [
+    [{func: "sin(2*x)*cos(3*x)"}, "step_rubi_product_to_sum", "Use trigonometric product-to-sum identities"],
+    [{func: "x^5*sqrt(4+3*x^3)", lower: "0", upper: "1"}, "step_rubi_binomial", "Substitute the base of the power"],
+    [{func: "(x+1)/(x^2+2*x+3)^3", lower: "1", upper: "0"}, "step_rubi_reduce_quadratic", "Reduce the power of the quadratic denominator"],
+    [{func: "log(3*x+4)^4/(3*x+4)"}, "step_rubi_log_substitution", "Substitute the logarithm"],
+    [{func: "tan(x)^5"}, "step_rubi_reduce_trig", "Reduce the trigonometric power"],
+    [{func: "csc(3*x)^5"}, "step_compare_primitives", "Compare the two antiderivatives on each common interval"],
+  ];
+  for (const [request, key, label] of cases) {
+    await fill(page, request);
+    await calculate(page);
+    await expect(page.locator("#error")).toBeHidden();
+    const {model} = await snapshot(page, "summary");
+    expect(model.steps.some(step => step.key === key), request.func).toBe(true);
+    await expect(page.frameLocator("#steps").getByText(label).first()).toBeVisible();
+  }
+});
+
 test("Auto labels a numerical recognition after the exact deadline", async ({page}) => {
   await page.goto("./?exactLimit=0.001");
   await waitReady(page);
