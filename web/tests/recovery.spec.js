@@ -165,7 +165,12 @@ test.describe("touch device", () => {
     expect(summary.model.elapsed).toBeGreaterThanOrEqual(1);
     expect(summary.model.elapsed).toBeLessThan(wall - 0.5);
     expect((await statuses(page)).slice(before)).toContain("Loading Python…");
-    expect((await workers(page)).length).toBe(2);
+    const attempts = await workers(page);
+    expect(attempts[0].terminated).toBe(true);
+    expect(attempts[1].sent).toContain("recognize");
+    // If recognition also hit its deadline, the graph runs in a fresh worker.
+    expect(attempts.length).toBe(attempts[1].terminated ? 3 : 2);
+    expect(attempts.at(-1).sent).toContain("graph");
     expect(await live()).toBe(1);
 
     // Cancel restarts cold too, and the next calculation waits for it.
