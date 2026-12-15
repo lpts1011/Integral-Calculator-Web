@@ -107,6 +107,17 @@ test("bad input", async ({page}) => {
   expect(await exactLatex(page)).toBe("\\frac{1}{3}");
 });
 
+test("shows both applications of integration by parts and collects the original integral", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  await fill(page, {func: "exp(x)*sin(x)"});
+  await calculate(page);
+  const result = await snapshot(page, "summary");
+  expect(result.model.steps.filter(step => step.key === "step_parts_formula")).toHaveLength(2);
+  const steps = page.frameLocator("#steps");
+  await expect(steps.getByText("Collect the integral terms")).toBeVisible();
+});
+
 test("Auto labels a numerical recognition after the exact deadline", async ({page}) => {
   await page.goto("./?exactLimit=0.001");
   await waitReady(page);
