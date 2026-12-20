@@ -193,12 +193,23 @@ def timeout_message(context: dict, path: str, seconds=None) -> str | None:
     )
 
 
+# One calculation at a time per worker. Keep symbolic objects inside Python.
+_last_lesson = None
+
+
+def alternatives():
+    return build_methods(_last_lesson) if _last_lesson else []
+
+
 def payload(path: str, result, context: dict) -> dict:
     record = calculation.build_record(path, result, context)
     plot = calculation.plot_request(path, result, context)
-    lessons = build_methods(record) if supports_symbolic_steps(record) else []
+    global _last_lesson
+    lessons = build_methods(record, alternatives=False) if supports_symbolic_steps(record) else []
+    _last_lesson = record if lessons and not record.get("substitution") else None
     result_payload = {
         "methods": lessons,
+        "can_extend": _last_lesson is not None,
         "model": build_result_summary(record),
         "labels": labels(),
         "theme": THEME_NAME,

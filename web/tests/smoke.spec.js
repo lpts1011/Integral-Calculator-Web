@@ -127,9 +127,14 @@ test("Rubi rule families render through the browser calculation flow", async ({p
     [{func: "(x+1)/(x^2+2*x+3)^3", lower: "1", upper: "0"}, "step_rubi_reduce_quadratic", "Reduce the power of the quadratic denominator"],
     [{func: "log(3*x+4)^4/(3*x+4)"}, "step_rubi_log_substitution", "Substitute the logarithm"],
     [{func: "tan(x)^5"}, "step_rubi_reduce_trig", "Reduce the trigonometric power"],
-    [{func: "csc(3*x)^5"}, "step_compare_primitives", "Compare the two antiderivatives on each common interval"],
+    [{func: "csc(3*x)^5"}, "step_rubi_reduce_trig", "Reduce the trigonometric power"],
+    [{func: "csc(3*x)^5", engine: "sympy"}, "step_compare_primitives", "Compare the two antiderivatives on each common interval"],
   ];
   for (const [request, key, label] of cases) {
+    if (request.engine) {
+      await page.click("#more-options");
+      await page.selectOption("#engine", request.engine);
+    }
     await fill(page, request);
     await calculate(page);
     await expect(page.locator("#error")).toBeHidden();

@@ -413,7 +413,7 @@ def derive_methods(expr, variable, *, limit=METHOD_LIMIT, budget=METHOD_SECONDS)
                 continue
             for candidate in rule.alternatives if isinstance(rule, AlternativeRule) else (rule,):
                 add(candidate)
-        if expr.count_ops() <= 40:
+        if expr.count_ops() <= 40 and not expr.is_rational_function(variable):
             for rule in _parts_alternatives(expr, variable, deadline):
                 add(rule)
     if not found:

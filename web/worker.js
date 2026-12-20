@@ -175,6 +175,8 @@ async function handle(message) {
       await loadScipy();
       await loadMatplotlib();
       return true;
+    case "alternatives":
+      return callPython("alternatives", []);
     case "preview":
       return callPython("preview", [message.request]);
     case "compare":

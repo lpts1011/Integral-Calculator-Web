@@ -567,6 +567,32 @@
         console.error("graph:", error);
       }
     }
+    // Alternative derivations have a separate budget. Keep the primary answer
+    // and graph even if an alternative stalls in the symbolic library.
+    if (live() && result.can_extend) {
+      const extraClock = new Clock();
+      extraClock.resume();
+      try {
+        const methods = await CallWithLimit(worker, "alternatives", {}, extraClock, 3000);
+        if (!live()) return;
+        if (methods === TIMED_OUT) {
+          pool.promote();
+        } else if (methods.length > result.methods.length) {
+          const frame = await FrameReady(g_ctl.frmSteps);
+          if (!live()) return;
+          const data = frame.snapshot();
+          const chosen = data.model.methods[data.model.method_index || 0].label;
+          data.model.methods = methods;
+          data.model.method_index = Math.max(0, methods.findIndex(item => item.label === chosen));
+          frame.setData(data);
+        }
+      } catch (error) {
+        if (!live()) return;
+        console.warn("Alternative methods unavailable", error);
+      } finally {
+        extraClock.stop();
+      }
+    }
     FinishCalculation(token);
   }
 

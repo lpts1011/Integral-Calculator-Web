@@ -633,7 +633,7 @@ def _numeric_steps(record):
 METHOD_COUNT = 5
 
 
-def build_methods(record: dict[str, Any] | None) -> list[dict[str, Any]]:
+def build_methods(record: dict[str, Any] | None, *, alternatives=True) -> list[dict[str, Any]]:
     """Every way shown to reach the result, each ``{"label", "steps"}``, explained.
 
     The first is the derivation ``build_symbolic_steps`` gives. Then come other
@@ -664,7 +664,7 @@ def build_methods(record: dict[str, Any] | None) -> list[dict[str, Any]]:
         return methods
     record_type = str(record.get("type", ""))
     try:
-        for lesson in _alternative_lessons(record):
+        for lesson in _alternative_lessons(record) if alternatives else ():
             builder = {
                 "definite": _definite_steps,
                 "indefinite": _indefinite_steps,
