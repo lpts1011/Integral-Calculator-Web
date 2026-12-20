@@ -2,18 +2,31 @@
 
 from threading import Lock
 
+from rubi_teaching import RubiReduction, RubiRewrite, RubiSubstitution, rubi_rule
+
 from solving import (
     Abs,
+    Dummy,
     Integral,
     Interval,
     Piecewise,
+    Poly,
     S,
     Symbol,
     apart,
+    cancel,
+    cos,
+    cot,
+    csc,
+    exp,
+    expand,
     latex,
     piecewise_fold,
+    sec,
     simplify,
+    sin,
     sqrt,
+    tan,
 )
 from solving.integrals.manualintegrate import (
     AddRule,
@@ -46,12 +59,18 @@ def _equation(key, left, right):
 
 
 def _render(rule, steps, depth):
-    if depth > 16 or len(steps) >= 80:
+    if depth > 28 or len(steps) >= 80:
         raise ValueError("Too many steps")
     x = rule.variable
     integral = Integral(rule.integrand, x)
     if isinstance(rule, AlternativeRule):
         _render(rule.alternatives[0], steps, depth + 1)
+        return
+    if isinstance(rule, RubiReduction):
+        steps.append(_equation(rule.title, integral, rule.formula()))
+        if rule.tail is not None:
+            _render(rule.tail, steps, depth + 1)
+            steps.append(_equation("step_simplify", integral, rule.eval()))
         return
     if isinstance(rule, URule):
         u = rule.u_var
@@ -59,9 +78,14 @@ def _render(rule, steps, depth):
         du = g.diff(x)
         steps.append(
             {
-                "key": "step_substitution",
+                "key": rule.title if isinstance(rule, RubiSubstitution) else "step_substitution",
                 "latex": rf"{latex(u)}={latex(g)},\quad d{latex(u)}=\left({latex(du)}\right)\,d{latex(x)}",
                 "text": f"{u} = {g}, d{u} = ({du}) d{x}",
+                "why": (
+                    f"Let {_plain(u)} = {_plain(g)}. Its derivative {_plain(du)} is a factor of "
+                    f"the integrand (up to a constant), so the integral can be written in "
+                    f"{_plain(u)} alone."
+                ),
             }
         )
         steps.append(_equation("step_rewrite", integral, Integral(rule.substep.integrand, u)))
@@ -93,6 +117,10 @@ def _render(rule, steps, depth):
                 "key": "step_trig_substitution",
                 "latex": rf"{latex(x)}={latex(rule.func)},\quad d{latex(x)}={latex(derivative)}\,d{latex(theta)}",
                 "text": f"{x} = {rule.func}, d{x} = ({derivative}) d{theta}",
+                "why": (
+                    f"With {x} = {_plain(rule.func)} the square root of the quadratic becomes a "
+                    "single trigonometric function, by sin² + cos² = 1 or 1 + tan² = sec²."
+                ),
             }
         )
         steps.append(_equation("step_rewrite", integral, Integral(rule.rewritten, theta)))
@@ -139,6 +167,8 @@ def _render(rule, steps, depth):
         return
     if isinstance(rule, RewriteRule):
         key = "step_complete_square" if isinstance(rule, CompleteSquareRule) else "step_rewrite"
+        if isinstance(rule, RubiRewrite):
+            key = rule.title
         if (
             key == "step_rewrite"
             and rule.rewritten.expand().is_Add
@@ -170,6 +200,11 @@ def _render_parts(rule, variable, steps, depth):
             "latex": rf"u={latex(rule.u)},\quad dv=\left({latex(rule.dv)}\right)\,d{latex(variable)}"
             rf",\quad du=\left({latex(du)}\right)\,d{latex(variable)},\quad v={latex(v)}",
             "text": f"u = {rule.u}, dv = ({rule.dv}) d{variable}, du = ({du}) d{variable}, v = {v}",
+            "why": (
+                f"Integration by parts, ∫u dv = uv − ∫v du. Take u = {_plain(rule.u)}, which "
+                f"differentiation simplifies to {_plain(du)}, and dv = {_plain(rule.dv)} d{variable}, "
+                f"which integrates to v = {_plain(v)}."
+            ),
         }
     )
     _render(rule.v_step, steps, depth + 1)
@@ -213,26 +248,63 @@ def _render_quadratic_reduction(rule, steps):
     steps.append(_equation("step_simplify", Integral(rule.integrand, x), rule.eval()))
 
 
-def _derive_rule(expr, variable):
-    """Return a checked primitive and a complete supported derivation."""
-    try:
-        with _RULE_LOCK:
-            rule = integral_steps(expr, variable)
-            for candidate in rule.alternatives if isinstance(rule, AlternativeRule) else (rule,):
-                answer = candidate.eval()
-                if (
-                    answer.has(Integral)
-                    or simplify(piecewise_fold(answer.diff(variable) - expr)) != 0
-                ):
-                    continue
-                steps = []
+def _plain(expr):
+    """A short readable form of an expression for an explanation sentence."""
+    text = str(expr).replace("**", "^").replace("*", "·").replace("_", "")
+    return text if len(text) <= 60 else text[:57] + "…"
+
+
+def equivalent_expressions(first, second):
+    """Prove equality, including different harmonic and power trigonometric forms."""
+    difference = first - second
+    if difference == 0:
+        return True
+    angles = {node.args[0] for node in difference.atoms(sin, cos, tan, cot, sec, csc)}
+    if angles and difference.count_ops() <= 220:
+        if len(angles) == 1:
+            angle = next(iter(angles))
+            a, b = Dummy("sine"), Dummy("cosine")
+            rational = difference.xreplace(
+                {
+                    sin(angle): a,
+                    cos(angle): b,
+                    tan(angle): a / b,
+                    cot(angle): b / a,
+                    sec(angle): 1 / b,
+                    csc(angle): 1 / a,
+                }
+            )
+            if rational.is_rational_function(a, b):
+                numerator, _ = cancel(rational).as_numer_denom()
+                return Poly(numerator, a, b).rem(Poly(a**2 + b**2 - 1, a, b)).is_zero
+        if expand(difference.rewrite(exp)) == 0:
+            return True
+    return simplify(piecewise_fold(difference)) == 0
+
+
+def _derive_rule(expr, variable, builders=(rubi_rule, integral_steps)):
+    """Build and verify a rule tree before rendering its steps."""
+    with _RULE_LOCK:
+        for builder in builders:
+            try:
+                rule = builder(expr, variable)
+            except Exception:
+                continue
+            if rule is None:
+                continue
+            candidates = rule.alternatives if isinstance(rule, AlternativeRule) else (rule,)
+            for candidate in candidates:
                 try:
+                    answer = candidate.eval()
+                    if answer.has(Integral) or not equivalent_expressions(
+                        answer.diff(variable), expr
+                    ):
+                        continue
+                    steps = []
                     _render(candidate, steps, 0)
-                except (ValueError, NotImplementedError):
+                    return answer, steps
+                except Exception:
                     continue
-                return answer, steps
-    except Exception:
-        return None
 
 
 def _derive_absolute_value(expr, variable):
@@ -294,6 +366,97 @@ def derive_antiderivative(expr, variable):
         return _derive_absolute_value(expr, variable)
     except (ValueError, TypeError, NotImplementedError):
         return None
+
+
+METHOD_LIMIT = 4
+METHOD_SECONDS = 3.0
+
+
+def derive_methods(expr, variable, *, limit=METHOD_LIMIT, budget=METHOD_SECONDS):
+    """Different checked derivations of ∫expr, the one derive_antiderivative gives first.
+
+    Alternatives come from the Rubi tree, each way SymPy's rule tree offers, and
+    integration by parts with each factor as u. Two derivations count as the same
+    method when their steps are the same kinds of step.
+    """
+    import time
+
+    if expr.count_ops() > 70:
+        return []
+    deadline = time.monotonic() + budget
+    found, seen = [], set()
+
+    def add(rule):
+        if len(found) >= limit or time.monotonic() > deadline:
+            return
+        try:
+            answer = rule.eval()
+            if answer.has(Integral) or not equivalent_expressions(answer.diff(variable), expr):
+                return
+            steps = []
+            _render(rule, steps, 0)
+        except Exception:
+            return
+        signature = tuple(step["key"] for step in steps)
+        if signature in seen:
+            return
+        seen.add(signature)
+        found.append((answer, steps))
+
+    with _RULE_LOCK:
+        for builder in (rubi_rule, integral_steps):
+            try:
+                rule = builder(expr, variable)
+            except Exception:
+                continue
+            if rule is None:
+                continue
+            for candidate in rule.alternatives if isinstance(rule, AlternativeRule) else (rule,):
+                add(candidate)
+        if expr.count_ops() <= 40 and not expr.is_rational_function(variable):
+            for rule in _parts_alternatives(expr, variable, deadline):
+                add(rule)
+    if not found:
+        lesson = derive_antiderivative(expr, variable)
+        if lesson is not None:
+            found.append(lesson)
+    return found
+
+
+def _parts_alternatives(expr, variable, deadline):
+    """Integration by parts with each factor of a product as u."""
+    import time
+
+    constant, product = expr.as_coeff_Mul()
+    if not product.is_Mul or len(product.args) > 4:
+        return
+    for u in product.args:
+        if time.monotonic() > deadline:
+            return
+        if not u.has(variable):
+            continue
+        dv = cancel(product / u)
+        try:
+            v_step = integral_steps(dv, variable)
+            if v_step.contains_dont_know():
+                continue
+            v = v_step.eval()
+            second = integral_steps(simplify(v * u.diff(variable)), variable)
+            if second.contains_dont_know():
+                continue
+        except Exception:
+            continue
+        rule = PartsRule(product, variable, u, dv, v_step, second)
+        if constant != 1:
+            rule = ConstantTimesRule(expr, variable, constant, product, rule)
+        yield rule
+
+
+def derive_rubi_antiderivative(expr, variable):
+    """Use only the ported families for the exact engine's unevaluated fallback."""
+    if expr.count_ops() <= 70:
+        return _derive_rule(expr, variable, (rubi_rule,))
+    return None
 
 
 def describe_teaching_steps(steps, labels):

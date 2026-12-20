@@ -4,7 +4,7 @@
 
 [![Web checks and deployment](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml)
 
-**v8.3 · Universal Edition** calculates definite, indefinite and improper integrals in your browser. Pyodide runs the Python engine on your device. The site serves its own computation libraries and fonts.
+**v9.0 · Expert Edition** calculates definite, indefinite and improper integrals in your browser. Pyodide runs the Python engine on your device. The site serves its own computation libraries and fonts.
 
 ## Try it
 
@@ -12,9 +12,9 @@
 2. Type `x^2` with limits `0` and `1`, then choose **Calculate**. The result is 1/3, with steps and a graph.
 3. Leave both limits blank for an antiderivative. Use `inf` for infinity, or enter `a*x` and set **Parameters** to `a=2`.
 
-**More options** offers numerical methods. For offline use, run a calculation with a graph while connected and let the initial downloads finish. You can add the page to your phone's Home Screen.
+**More options** lets you select SymPy or Rubi rules, compare their checked answers, or compare numerical methods. Set Δx for fixed-step methods and inspect the panels on the graph. The steps pane shows analysis, explanations and alternative methods when available. For offline use, run a calculation with a graph while connected and let the initial downloads finish. You can add the page to your phone's Home Screen.
 
-The [desktop app](https://github.com/lpts1011/Integral-Calculator) includes History, Math Tools and area animations. It has its own releases and issue tracker.
+The [desktop app](https://github.com/lpts1011/Integral-Calculator) includes History and area animations. It has its own releases and issue tracker.
 
 ## Build locally
 

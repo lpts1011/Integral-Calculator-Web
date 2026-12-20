@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [9.0] - 2026-12-21
+
+### Added
+
+- Inspect the domain, singularities, symmetry and periodicity. Show Steps explains each rule and offers alternative derivations when available.
+- Use SymPy or Rubi rules from More options and compare the two engines. Failed checks keep the candidate out of the answer.
+- Compare numerical methods against a shared reference. Preview the step size and see fixed-rule panels on the graph for up to 60 subintervals.
+- The web edition runs locally in a browser worker and supports offline use.
+
 ## [8.3] - 2026-12-15
 
 ### Added

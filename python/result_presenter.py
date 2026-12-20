@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from typing import Any
 
 from formatting import display_number, is_complicated
+from integral_analysis import analysis_lines
 from parser_utils import evaluate_symbolic_function, parse_input_to_solving, x_sym
 from real_roots import power_form, real_odd_roots
 from symbolic_methods import indefinite_integral, real_antiderivative
 
 from solving.core.numbers import Float, oo
+from solving.core.singleton import S
 from solving.integrals.integrals import Integral
 from solving.parsing.solving_parser import parse_expr
 from solving.printing.latex import latex
@@ -93,6 +96,7 @@ def build_result_summary(record: dict[str, Any] | None) -> dict[str, Any]:
             "exact": {"text_key": "no_result"},
             "result": {"text_key": "no_result"},
             "elapsed": None,
+            "analysis": [],
             "steps": [],
             "steps_state": "hidden",
         }
@@ -122,10 +126,14 @@ def build_result_summary(record: dict[str, Any] | None) -> dict[str, Any]:
         except Exception:
             exact = {"text": str(record.get("raw") or record.get("display", ""))}
 
-    if record.get("raw_type") == "recognized":
+    if record.get("by_symmetry"):
+        exact["note_key"] = "symmetry_note"
+    elif record.get("raw_type") == "recognized":
         exact["note_key"] = "recognized_note"
     elif (source := record.get("exact_source")) in ("giac", "fricas"):
         exact["note_key"] = f"{source}_note"
+    elif record.get("engine") and not record.get("engine_failure"):
+        exact.update(_engine_note(record))
 
     if numeric is not None:
         result = {"latex": _number_latex(numeric)}
@@ -139,6 +147,7 @@ def build_result_summary(record: dict[str, Any] | None) -> dict[str, Any]:
                 f"{diagnostics.get('status', 'unknown')}; "
                 f"{diagnostics.get('evaluations', 0)} evaluations; "
                 f"{diagnostics.get('error_kind', 'estimated error')}"
+                f"{_steps_used(record) if record.get('mode') == 'complex' else ''}"
             )
     elif record_type == "indefinite" and "latex" in exact:
         result = {"latex": rf"F(x) = {exact['latex']}"}
@@ -150,6 +159,17 @@ def build_result_summary(record: dict[str, Any] | None) -> dict[str, Any]:
         result = {"text_key": "not_available"}
     else:
         result = dict(exact)
+    if record.get("exact_pending"):
+        # Auto shows the number while it keeps looking for an exact form.
+        exact = {"text_key": "exact_searching"}
+    if failure := record.get("engine_failure"):
+        # Complex mode asked one engine, and it gave nothing: say why, in both boxes.
+        exact = {"text_key": f"engine_{failure}", "engine": _engine_name(record)}
+        result = dict(exact)
+
+    if record.get("engine_check") == "failed":
+        exact = {"text_key": "not_available", **_engine_note(record)}
+        result = {"text_key": "not_available"}
 
     elapsed = record.get("elapsed")
     try:
@@ -162,15 +182,60 @@ def build_result_summary(record: dict[str, Any] | None) -> dict[str, Any]:
         "exact": exact,
         "result": result,
         "elapsed": elapsed,
+        "analysis": analysis_lines(record.get("analysis")),
         "steps": [],
-        "steps_state": "loading" if supports_symbolic_steps(record) else "hidden",
+        "steps_state": (
+            "loading"
+            if supports_symbolic_steps(record) or record.get("exact_pending")
+            else "hidden"
+        ),
     }
+
+
+def _engine_name(record: dict[str, Any]) -> str:
+    from engine_choice import ENGINE_NAMES
+
+    return ENGINE_NAMES.get(str(record.get("engine")), str(record.get("engine")))
+
+
+def _engine_note(record: dict[str, Any]) -> dict[str, str]:
+    """Complex mode names the engine; a failed check is shown as a warning."""
+    check = record.get("engine_check")
+    if check == "failed":
+        return {
+            "note_key": "engine_check_failed",
+            "engine": _engine_name(record),
+            "note_class": "warning",
+        }
+    if record.get("decided_by") == "analysis":
+        return {"note_key": "analysis_divergent_note", "engine": _engine_name(record)}
+    if record.get("raw_type") == "divergent":
+        return {"note_key": "engine_divergent", "engine": _engine_name(record)}
+    if check == "unchecked":
+        return {"note_key": "engine_check_unavailable", "engine": _engine_name(record)}
+    return {"note_key": "engine_note", "engine": _engine_name(record), "note_class": "ok"}
+
+
+def _steps_used(record: dict[str, Any]) -> str:
+    """Complex mode's detail: the subintervals or samples used, over every piece of a split interval."""
+    pieces = [
+        (segment.get("diagnostics") or {}).get("parameters")
+        for segment in record.get("segments") or []
+    ] or [(record.get("diagnostics") or {}).get("parameters")]
+    pieces = [piece for piece in pieces if isinstance(piece, dict)]
+    if pieces and all("intervals" in piece for piece in pieces):
+        n = sum(int(piece["intervals"]) for piece in pieces)
+        steps = {f"{piece['step']:.6g}" for piece in pieces}
+        return f"; n = {n}" + (f", Δx = {steps.pop()}" if len(steps) == 1 else "")
+    if pieces and all("samples" in piece for piece in pieces):
+        return f"; {sum(int(piece['samples']) for piece in pieces)} samples"
+    return ""
 
 
 def supports_symbolic_steps(record: dict[str, Any] | None) -> bool:
     if not record or str(record.get("type", "")) not in SYMBOLIC_RECORD_TYPES:
         return False
-    return not _is_unavailable(record)
+    return record.get("engine_check") != "failed" and not _is_unavailable(record)
 
 
 def _step(key: str, formula: str, detail_key: str | None = None) -> dict[str, str]:
@@ -186,13 +251,18 @@ def _matches_exact_result(record, value):
     if raw is not None:
         expected = _parse_expression(raw)
         if expected.is_number and not expected.has(Float):
-            return simplify(value - expected) == 0
+            from teaching_steps import equivalent_expressions
+
+            return equivalent_expressions(value, expected)
     from step_explainer import ftc_matches_result
 
     return ftc_matches_result(record, value)
 
 
-def _definite_steps(record, *, require_derivation=False):
+_DERIVE = object()
+
+
+def _definite_steps(record, *, require_derivation=False, lesson=_DERIVE):
     from teaching_steps import derive_antiderivative
 
     func = record.get("resolved_func") or record.get("func", "")
@@ -200,7 +270,8 @@ def _definite_steps(record, *, require_derivation=False):
     displayed_expr = power_form(expr)
     lower = parse_input_to_solving(str(record.get("lower", "")))
     upper = parse_input_to_solving(str(record.get("upper", "")))
-    lesson = derive_antiderivative(displayed_expr, x_sym)
+    if lesson is _DERIVE:
+        lesson = derive_antiderivative(displayed_expr, x_sym)
     teaching = []
     if lesson is not None:
         candidate, steps = lesson
@@ -249,8 +320,8 @@ def _definite_steps(record, *, require_derivation=False):
     ]
 
 
-def _indefinite_steps(record, *, require_derivation=False):
-    from teaching_steps import derive_antiderivative
+def _indefinite_steps(record, *, require_derivation=False, lesson=_DERIVE):
+    from teaching_steps import derive_antiderivative, equivalent_expressions
 
     func = record.get("resolved_func") or record.get("func", "")
     expr = evaluate_symbolic_function(str(func))
@@ -260,10 +331,20 @@ def _indefinite_steps(record, *, require_derivation=False):
     if antiderivative.has(Integral):
         return []
     teaching = []
-    lesson = derive_antiderivative(expr, x_sym)
+    cached = record.get("teaching_steps")
+    if lesson is not _DERIVE:
+        lesson = (lesson[0], list(lesson[1]))
+    elif cached:
+        # The calculation already derived this answer; its steps end at record["raw"].
+        lesson = (antiderivative, list(cached))
+    else:
+        lesson = derive_antiderivative(expr, x_sym)
     if lesson is not None:
         candidate, steps = lesson
-        difference = simplify(candidate - antiderivative)
+        if equivalent_expressions(candidate, antiderivative):
+            difference = S.Zero
+        else:
+            difference = simplify(candidate - antiderivative)
         if difference.has(x_sym):
             from solving import Piecewise, Symbol, piecewise_fold
 
@@ -291,22 +372,41 @@ def _indefinite_steps(record, *, require_derivation=False):
                 )
                 equivalent["text"] = f"{candidate} = {antiderivative}"
                 teaching.append(equivalent)
+        elif equivalent_expressions(antiderivative.diff(x_sym), expr):
+            # Different logarithmic or inverse-trigonometric branches can have
+            # different constants on different connected intervals.
+            teaching = steps
+            equivalent = _step(
+                "step_compare_primitives",
+                rf"\frac{{d}}{{dx}}\left[\left({latex(candidate)}\right)-"
+                rf"\left({latex(antiderivative)}\right)\right]=0",
+            )
+            equivalent["text"] = (
+                "Both antiderivatives have the same derivative on each common interval."
+            )
+            teaching.append(equivalent)
     if require_derivation and not teaching:
         return []
-    verification = simplify(antiderivative.diff(x_sym) - expr)
+    setup = _step("step_setup", rf"\int {latex(expr)}\,dx")
+    if teaching and teaching[-1]["key"] not in _STEPS_NOT_ENDING_AT_THE_ANSWER:
+        # The derivation's last line already reads "integral = answer".
+        final = {**teaching[-1], "latex": teaching[-1]["latex"] + " + C"}
+        if "text" in final:
+            final["text"] += " + C"
+        return [setup, *teaching[:-1], final]
     return [
-        _step("step_setup", rf"\int {latex(expr)}\,dx"),
+        setup,
         *teaching,
         _step(
             "step_antiderivative",
             rf"F(x) = {latex(antiderivative)} + C",
             None if teaching else "derivation_unavailable",
         ),
-        _step(
-            "step_verify",
-            rf"\frac{{d}}{{dx}}\left({latex(antiderivative)}\right)-{latex(expr)}={latex(verification)}",
-        ),
     ]
+
+
+# Lines that compare two antiderivatives instead of ending at the shown one.
+_STEPS_NOT_ENDING_AT_THE_ANSWER = ("step_equivalent_primitive", "step_compare_primitives")
 
 
 def _continuous_on(expr, interval):
@@ -318,7 +418,7 @@ def _continuous_on(expr, interval):
     return interval.is_subset(continuous_domain(expr, x_sym, S.Reals)) is True
 
 
-def _improper_steps(record, *, require_derivation=False):
+def _improper_steps(record, *, require_derivation=False, lesson=_DERIVE):
     from teaching_steps import derive_antiderivative
 
     from solving import Interval, limit
@@ -332,7 +432,8 @@ def _improper_steps(record, *, require_derivation=False):
         _step("step_setup", rf"\int_{{{latex(lower)}}}^{{{latex(upper)}}} {latex(expr)}\,dx"),
         _step("step_improper_limit", _improper_limit_latex(expr, lower, upper)),
     ]
-    lesson = derive_antiderivative(expr, x_sym)
+    if lesson is _DERIVE:
+        lesson = derive_antiderivative(expr, x_sym)
     if lesson is not None:
         primitive, rules = lesson
         lo, hi = sorted((lower, upper))
@@ -395,6 +496,8 @@ def build_symbolic_steps(record: dict[str, Any]) -> list[dict[str, str]]:
         return []
     record_type = str(record.get("type", ""))
     try:
+        if record.get("by_symmetry"):
+            return _symmetry_steps(record, "odd")
         if record.get("raw_type") == "recognized":
             return [
                 _step("step_recognized", latex(_parse_expression(record["raw"])), "recognized_note")
@@ -426,7 +529,7 @@ def build_symbolic_steps(record: dict[str, Any]) -> list[dict[str, str]]:
             "indefinite": _indefinite_steps,
             "improper": _improper_steps,
         }[record_type]
-        source = record.get("exact_source")
+        source = record.get("exact_source") or record.get("engine")
         if source in ("giac", "fricas"):
             steps = builder(record, require_derivation=True)
             return steps or [
@@ -442,7 +545,160 @@ def build_symbolic_steps(record: dict[str, Any]) -> list[dict[str, str]]:
     return []
 
 
+def _symmetry_steps(record, kind):
+    """∫ from −a to a of an odd (0) or even (twice the right half) integrand."""
+    func = record.get("resolved_func") or record.get("func", "")
+    expr = power_form(evaluate_symbolic_function(str(func)))
+    upper = parse_input_to_solving(str(record.get("upper", "")))
+    lower = parse_input_to_solving(str(record.get("lower", "")))
+    if lower != -upper or kind not in ("odd", "even"):
+        return []
+    from solving import Symbol
+
+    t = Symbol("t")
+    a, f = latex(upper), latex(expr)
+    reflected = latex(expr.subs(x_sym, t))
+    sign = "-" if kind == "odd" else ""
+    steps = [
+        _step("step_setup", rf"\int_{{{latex(lower)}}}^{{{a}}} {f}\,dx"),
+        _step(
+            "step_symmetry_check",
+            rf"f(-x)={latex(expr.subs(x_sym, -x_sym))}={sign}f(x)",
+        ),
+        _step(
+            "step_symmetry_split",
+            rf"\int_{{{latex(lower)}}}^{{{a}}} f\,dx=\int_{{{latex(lower)}}}^{{0}} f\,dx"
+            rf"+\int_{{0}}^{{{a}}} f\,dx",
+        ),
+        _step(
+            "step_symmetry_reflect",
+            rf"\int_{{{latex(lower)}}}^{{0}} f(x)\,dx={sign}\int_{{0}}^{{{a}}} {reflected}\,dt",
+        ),
+    ]
+    if kind == "odd":
+        steps.append(_step("step_symmetry_result", r"\int_{-a}^{a} f\,dx = 0"))
+        return steps
+    try:
+        value = _parse_expression(record.get("raw"))
+    except Exception:
+        return []
+    steps.append(_step("step_symmetry_result", rf"2\int_{{0}}^{{{a}}} {f}\,dx={latex(value)}"))
+    return steps
+
+
+NUMERIC_PANELS = 200
+
+
+def _numeric_steps(record):
+    """The composite Simpson rule with NUMERIC_PANELS subintervals, beside the exact value."""
+    from numeric_methods import build_numeric_callable
+
+    import calengine as np
+
+    func = record.get("resolved_func") or record.get("func", "")
+    expr = evaluate_symbolic_function(str(func))
+    lower = parse_input_to_solving(str(record.get("lower", "")))
+    upper = parse_input_to_solving(str(record.get("upper", "")))
+    a, b = float(lower), float(upper)
+    if not (math.isfinite(a) and math.isfinite(b)) or a == b:
+        return []
+    n = NUMERIC_PANELS
+    nodes = np.linspace(a, b, n + 1)
+    values = np.asarray(build_numeric_callable(expr)(nodes), dtype=float).reshape(-1)
+    if values.shape[0] != n + 1 or not np.all(np.isfinite(values)):
+        return []
+    h = (b - a) / n
+    estimate = (
+        h / 3 * (values[0] + values[-1] + 4 * values[1:-1:2].sum() + 2 * values[2:-1:2].sum())
+    )
+    steps = [
+        _step(
+            "step_numeric_rule",
+            rf"S_{{{n}}}=\frac{{h}}{{3}}\left[f(x_0)+4f(x_1)+2f(x_2)+\cdots+f(x_{{{n}}})\right],"
+            rf"\quad h=\frac{{{latex(upper)}-\left({latex(lower)}\right)}}{{{n}}}",
+        ),
+        _step("step_numeric_value", rf"S_{{{n}}}\approx {float(estimate):.12g}"),
+    ]
+    exact = _numeric_value(record)
+    if exact is not None:
+        steps.append(
+            _step(
+                "step_numeric_error",
+                rf"\left|S_{{{n}}}-I\right|\approx {abs(float(estimate) - float(exact)):.3g}",
+            )
+        )
+    return steps
+
+
+METHOD_COUNT = 5
+
+
+def build_methods(record: dict[str, Any] | None, *, alternatives=True) -> list[dict[str, Any]]:
+    """Every way shown to reach the result, each ``{"label", "steps"}``, explained.
+
+    The first is the derivation ``build_symbolic_steps`` gives. Then come other
+    checked derivations, the symmetry argument when it applies, and a numerical
+    approximation for a definite integral over a finite interval.
+    """
+    from step_explanations import explain_steps, method_label
+
+    if not supports_symbolic_steps(record):
+        return []
+    primary = build_symbolic_steps(record)
+    methods, seen = [], set()
+    # A detour much longer than the shown derivation teaches little.
+    longest = max(12, 2 * len(primary))
+
+    def add(steps, label=None):
+        if not steps or len(methods) >= METHOD_COUNT:
+            return
+        label = label or method_label(steps)
+        signature = tuple(step["key"] for step in steps)
+        if signature in seen or label in seen or (methods and len(steps) > longest):
+            return
+        seen.update((signature, label))
+        methods.append({"label": label, "steps": explain_steps(steps)})
+
+    add(primary)
+    if not primary or record.get("substitution") or record.get("raw_type") == "recognized":
+        return methods
+    record_type = str(record.get("type", ""))
+    try:
+        for lesson in _alternative_lessons(record) if alternatives else ():
+            builder = {
+                "definite": _definite_steps,
+                "indefinite": _indefinite_steps,
+                "improper": _improper_steps,
+            }[record_type]
+            add(builder(record, require_derivation=True, lesson=lesson))
+    except Exception:
+        pass
+    analysis = record.get("analysis") or {}
+    if record_type == "definite" and not record.get("by_symmetry"):
+        symmetry = analysis.get("symmetry")
+        if (symmetry == "odd" and analysis.get("zero_by_symmetry")) or (
+            symmetry == "even" and analysis.get("convergence") == "convergent"
+        ):
+            with contextlib.suppress(Exception):
+                add(_symmetry_steps(record, symmetry), "Symmetry")
+    if record_type == "definite":
+        with contextlib.suppress(Exception):
+            add(_numeric_steps(record), "Numerical approximation")
+    return methods
+
+
+def _alternative_lessons(record):
+    from teaching_steps import derive_methods
+
+    func = record.get("resolved_func") or record.get("func", "")
+    expr = evaluate_symbolic_function(str(func))
+    if str(record.get("type")) == "definite":
+        expr = power_form(expr)
+    return derive_methods(expr, x_sym)
+
+
 __all__ = [
+    "build_methods",
     "build_result_summary",
     "build_symbolic_steps",
     "supports_symbolic_steps",
