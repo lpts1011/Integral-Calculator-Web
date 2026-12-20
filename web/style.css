@@ -269,3 +269,34 @@ dialog form { text-align: center; padding: 4px 0 10px; }
   .status-detail { max-width: 100%; }
   .status-panel { flex: 1 0 auto; }
 }
+
+#symbolic-options, #step-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#delta {
+  width: 105px;
+  font: inherit;
+  padding: 5px;
+  background: white;
+  border: 2px inset var(--bg);
+}
+#method-info, #preview { width: 100%; line-height: 1.45; }
+#preview { color: var(--accent); }
+#comparison {
+  overflow: auto;
+  background: white;
+  border: 2px inset var(--bg);
+  max-width: 100%;
+}
+#comparison p { margin: 8px; }
+#comparison table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#comparison th { background: var(--bg); }
+#comparison td, #comparison th {
+  padding: 6px;
+  border: 1px solid var(--field-border);
+  text-align: left;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}

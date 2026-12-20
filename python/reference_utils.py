@@ -18,7 +18,9 @@ def independent_reference(expression, lower, upper, *, cancel=None):
 
     check_cancelled(cancel)
     try:
-        record = compute_tab1_result(expression, str(lower), str(upper), timeout=3, cancel=cancel)
+        record = compute_tab1_result(
+            expression, str(lower), str(upper), timeout=None, cancel=cancel
+        )
         if record["raw_type"] == "exact" and record["numeric_value"] is not None:
             value = float(record["numeric_value"])
             if math.isfinite(value):

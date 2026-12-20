@@ -10,11 +10,18 @@ from __future__ import annotations
 import io
 
 import calculation
+import complex_mode_info as info
+import engine_choice
 import examples as example_data
 from calculation import AUTO_METHOD, NUMERICAL_METHODS
 from error_utils import friendly_error_message, is_cancellation
 from i18n import ui_text
-from result_presenter import build_result_summary, build_symbolic_steps, supports_symbolic_steps
+from result_presenter import (
+    build_methods,
+    build_result_summary,
+    build_symbolic_steps,
+    supports_symbolic_steps,
+)
 from symbolic_methods import (
     SYMBOLIC_TIMEOUT_SECONDS,
     SymbolicTimeoutError,
@@ -28,6 +35,14 @@ THEME_NAME = "Classic"
 
 # Labels used by the result and steps frames.
 LABEL_KEYS = (
+    *(
+        key
+        for key in ui_text("English")
+        if key.startswith(("engine_", "analysis_", "step_numeric_", "step_symmetry_"))
+        and isinstance(ui_text("English")[key], str)
+    ),
+    "symmetry_note",
+    "solution_methods",
     "exact_result",
     "integral_result",
     "total_time",
@@ -107,6 +122,25 @@ def labels() -> dict[str, str]:
     return {key: str(text.get(key, key.replace("_", " ").title())) for key in LABEL_KEYS}
 
 
+FIXED = {"Rectangle", "Trapezoidal", "Simpson", "Simpson 3/8", "Monte Carlo"}
+
+
+def preview(request):
+    method = request.get("method")
+    if method not in FIXED:
+        return ""
+    try:
+        return info.step_preview(
+            method,
+            _field_text(request["lower"], FieldRole.BOUND),
+            _field_text(request["upper"], FieldRole.BOUND),
+            request.get("delta", ""),
+            _field_text(request["function"], FieldRole.EXPRESSION),
+        )
+    except Exception:
+        return ""
+
+
 def start(request: dict) -> dict:
     """Read and check the inputs and choose the path. Never calculates."""
     function = _field_text(request.get("function", ""), FieldRole.EXPRESSION)
@@ -116,6 +150,8 @@ def start(request: dict) -> dict:
     method = request.get("method") or AUTO_METHOD
     try:
         context = calculation.read_context(function, parameters, lower, upper)
+        context["engine"] = request.get("engine", "auto") if method == AUTO_METHOD else "auto"
+        context["delta"] = request.get("delta", "") if method in FIXED else ""
         path = calculation.choose_path(method, context)
         if path == "numerical":
             # Checks the inputs now, so a bad entry shows its error at once.
@@ -124,6 +160,7 @@ def start(request: dict) -> dict:
                 method,
                 context["lower"],
                 context["upper"],
+                context["delta"],
                 shown_func=context["shown_func"],
                 input_func=context["input_func"],
                 params_text=context["params_text"],
@@ -159,22 +196,29 @@ def timeout_message(context: dict, path: str, seconds=None) -> str | None:
 def payload(path: str, result, context: dict) -> dict:
     record = calculation.build_record(path, result, context)
     plot = calculation.plot_request(path, result, context)
+    lessons = build_methods(record) if supports_symbolic_steps(record) else []
     result_payload = {
+        "methods": lessons,
         "model": build_result_summary(record),
         "labels": labels(),
         "theme": THEME_NAME,
-        "steps": build_symbolic_steps(record) if supports_symbolic_steps(record) else [],
+        "steps": lessons[0]["steps"] if lessons else [],
         "plot": list(plot) if plot is not None else None,
         "display": record["display_value"],
     }
 
+    if path == "numerical" and plot is not None:
+        shapes = info.rule_shapes(record["resolved_func"], record["method"], record["segments"])
+        if shapes:
+            result_payload["plot"].append(list(shapes))
     if (
-        record["type"] in ("definite", "improper")
+        context.get("engine", "auto") == "auto"
+        and record["type"] in ("definite", "improper")
         and record.get("raw_type") == "unevaluated"
         and record.get("numeric_value")
     ):
         result_payload["candidate"] = {
-            key: record.get(key) for key in ("type", "numeric_value", "error")
+            key: record.get(key) for key in ("type", "numeric_value", "error", "analysis")
         }
     return result_payload
 
@@ -219,8 +263,12 @@ def exact(context: dict, path: str) -> dict:
     """
 
     def work():
-        out = calculation.exact_attempt(context, timeout=None)
-        return payload(path, calculation.finish_exact(path, context, out), context)
+        engine = context.get("engine", "auto")
+        if engine == "auto":
+            out = calculation.auto_result(path, context, timeout=None)
+        else:
+            out = engine_choice.engine_result(engine, path, context, timeout=None)
+        return payload(path, out, context)
 
     return _guarded(context, work)
 
@@ -236,8 +284,64 @@ def fallback(context: dict, path: str) -> dict:
 def numerical(context: dict, method: str) -> dict:
     return _guarded(
         context,
-        lambda: payload("numerical", calculation.run_numerical(method, context), context),
+        lambda: payload(
+            "numerical",
+            calculation.run_numerical(method, context, delta_text=context.get("delta", "")),
+            context,
+        ),
     )
+
+
+def compare(context, path):
+    from tab2_logic import compare_numerical_methods
+
+    def work():
+        if path != "numerical":
+            comparison = engine_choice.compare_engines(path, context)
+            return {
+                "title": "Engine comparison",
+                "summary": comparison["summary"],
+                "columns": ["Engine", "Answer", "Check", "Time"],
+                "rows": [
+                    [
+                        r["name"],
+                        "—" if r["verdict"] == "failed" else r["result"],
+                        r["verdict"].replace("_", " "),
+                        f"{r['time']:.3f} s",
+                    ]
+                    for r in comparison["rows"]
+                ],
+            }
+        inputs = prepare_tab2_inputs(
+            context["resolved_func"],
+            AUTO_METHOD,
+            context["lower"],
+            context["upper"],
+            context["delta"],
+        )
+        results = compare_numerical_methods(inputs)
+
+        def number(value):
+            return "—" if value is None else f"{value:.9g}"
+
+        return {
+            "title": "Numerical comparison",
+            "summary": results[0]["reference_kind"],
+            "columns": ["Method", "Value", "Est. error", "Reference error", "Time", "Status"],
+            "rows": [
+                [
+                    row["method"],
+                    number(row.get("result")),
+                    number(row.get("error")),
+                    number(row.get("actual_error")),
+                    number(row.get("time")) + " s",
+                    note or row["status"].replace("_", " "),
+                ]
+                for row, note in info.rank_comparison(results)
+            ],
+        }
+
+    return _guarded(context, work)
 
 
 def graph_svg(plot: list) -> str | None:
@@ -250,7 +354,7 @@ def graph_svg(plot: list) -> str | None:
     from plot_utils import plot_embedded
     from theme_utils import THEMES, apply_plot_theme
 
-    function, lower, upper, points = plot
+    function, lower, upper, points, *overlay = plot
     theme = THEMES[THEME_NAME]
     figure = Figure(figsize=(6.4, 4.0))
     canvas = FigureCanvasAgg(figure)
@@ -268,6 +372,13 @@ def graph_svg(plot: list) -> str | None:
     )
     if not drawn:
         return None
+    if overlay:
+        polygons, samples, note = overlay[0]
+        for xs, ys in polygons:
+            axes.fill(xs, ys, facecolor="#8080ff", edgecolor="navy", alpha=0.35)
+        axes.plot(*samples, "o", color="navy", markersize=3)
+        if note:
+            axes.text(0.02, 0.02, note, transform=axes.transAxes, fontsize=8)
     with matplotlib.rc_context({"svg.fonttype": "none"}):
         buffer = io.StringIO()
         figure.savefig(buffer, format="svg", facecolor=figure.get_facecolor())

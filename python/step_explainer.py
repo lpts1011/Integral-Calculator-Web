@@ -1,11 +1,9 @@
 from error_utils import translate_message
 from formatting import pretty_math_str
-from math_extensions import convergence_report, verify_antiderivative
 from parser_utils import parse_input_to_solving, x_sym
-from symbolic_methods import indefinite_integral, real_antiderivative
+from symbolic_methods import compute_general_integral, indefinite_integral, real_antiderivative
 
 from solving.integrals.integrals import Integral
-from solving.printing.str import sstr
 from solving.simplify.simplify import simplify
 
 STEPS_UNAVAILABLE_MESSAGE = "Antiderivative not found, N/A"
@@ -14,6 +12,24 @@ DISCONTINUOUS_MESSAGE = (
     "The antiderivative found is not continuous on this interval, so F(b) - F(a) "
     "does not give the integral; no steps are shown."
 )
+
+
+def convergence_report(func_str, lower_text, upper_text, timeout=4):
+    result = compute_general_integral(func_str, lower_text, upper_text, timeout=timeout)
+    if result["type"] == "exact":
+        status = "convergent"
+        summary = f"Convergent. Exact value: {pretty_math_str(result['expr'])}"
+    elif result["type"] == "divergent":
+        status = "divergent"
+        summary = f"Divergent. Solving returned: {pretty_math_str(result['expr'])}"
+    else:
+        status = "unknown"
+        summary = "Unable to decide convergence symbolically."
+    return {
+        "status": status,
+        "summary": summary,
+        "raw": result.get("expr"),
+    }
 
 
 def build_steps_for_record(record, table=None):
@@ -148,15 +164,7 @@ def _indefinite_steps(record):
         antiderivative = indefinite_integral(func)
         if isinstance(antiderivative, Integral) or antiderivative.has(Integral):
             return STEPS_UNAVAILABLE_MESSAGE
-        verification = verify_antiderivative(func, sstr(antiderivative))
-        lines.extend(
-            [
-                f"2. Antiderivative: F(x) = {pretty_math_str(antiderivative)} + C",
-                "3. Differentiate to verify:",
-                f"   d/dx F(x) - f(x) = {verification['difference']}",
-                f"4. Verification: {'passed' if verification['ok'] else 'needs review'}",
-            ]
-        )
+        lines.append(f"2. Antiderivative: F(x) = {pretty_math_str(antiderivative)} + C")
     except Exception:
         return STEPS_UNAVAILABLE_MESSAGE
     return "\n".join(lines)

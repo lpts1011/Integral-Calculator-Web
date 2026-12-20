@@ -215,3 +215,41 @@ test("no third-party requests", async ({page, context}) => {
   const outside = urls.filter((url) => !url.startsWith("data:") && !url.startsWith(`${origin}/`));
   expect(outside).toEqual([]);
 });
+
+test("analysis, alternative methods and browser engines", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  await fill(page, {func: "x^2", lower: "-1", upper: "1"});
+  await calculate(page);
+  const steps = page.frameLocator("#steps");
+  await expect(steps.locator("#analysis")).toBeVisible();
+  await expect(steps.locator(".step-why").first()).toBeVisible();
+  await steps.getByRole("tab", {name: /Numerical approximation/}).click();
+  await expect(steps.locator(".step-title").first()).toContainText("numerical rule");
+  await page.locator("#more-options").click();
+  await page.selectOption("#engine", "rubi");
+  await calculate(page);
+  await expect(page.frameLocator("#summary").locator("#exact")).toContainText("Rubi");
+  await page.locator("#compare").click();
+  await expect(page.locator("#comparison")).toContainText("engines agree");
+  await fill(page, {func: "1/x^2", lower: "-1", upper: "1"});
+  await calculate(page);
+  expect((await snapshot(page, "summary")).model.result.text_key).toBe("divergent");
+});
+
+test("step preview, graph panels and numerical comparison", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  await fill(page, {func: "x^2", lower: "0", upper: "1"});
+  await page.locator("#more-options").click();
+  await page.selectOption("#method", "Simpson");
+  await page.fill("#delta", "0.25");
+  await expect(page.locator("#preview")).toContainText("n = 4");
+  await calculate(page);
+  await expect(page.locator("#graph")).toBeVisible();
+  await page.locator("#compare").click();
+  await expect(page.locator("#comparison")).toContainText("Simpson", {timeout: 45000});
+  await expect(page.locator("#comparison tr")).toHaveCount(11);
+  await page.selectOption("#method", "Gaussian Quadrature");
+  await expect(page.locator("#delta")).toBeDisabled();
+});

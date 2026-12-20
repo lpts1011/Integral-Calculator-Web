@@ -146,6 +146,10 @@
 
     promote() {
       this.active.terminate();
+      if (this.spare?.estimating) {
+        this.spare.terminate();
+        this.spare = null;
+      }
       this.active = this.spare || this.spawn();
       this.spare = null;
       this.warm(this.active);
@@ -263,6 +267,7 @@
 
   function SetBusy(busy) {
     g_app.bBusy = busy;
+    $("compare").disabled = busy || !g_app.pInfo;
     document.body.dataset.busy = String(busy);
     g_ctl.cmdCalculate.disabled = busy;
     g_ctl.cmdCancel.hidden = !busy;
@@ -365,7 +370,7 @@
   }
 
   function ShowResult(payload, seconds) {
-    const model = {...payload.model, elapsed: seconds};
+    const model = {...payload.model, methods: payload.methods || [], elapsed: seconds};
     // The desktop fills the steps in after the summary; here they come together.
     if (model.steps_state === "loading") {
       model.steps = payload.steps || [];
@@ -384,6 +389,8 @@
       lower: value("lower"),
       upper: value("upper"),
       method: g_ctl.cboMethod.value || AUTO,
+      engine: $("engine").value,
+      delta: $("delta").value.trim(),
       // Named in the timeout message, as the desktop names its own limit.
       limit_seconds: EXACT_LIMIT_MS / 1000,
     };
@@ -411,7 +418,26 @@
     return pool.whenReady();
   }
 
-  async function RunCalculation(token, request) {
+  function ShowComparison(data) {
+    const panel = $("comparison");
+    const title = document.createElement("h2");
+    title.textContent = data.title;
+    const summary = document.createElement("p");
+    summary.textContent = data.summary;
+    const table = document.createElement("table");
+    for (const values of [data.columns, ...data.rows]) {
+      const row = table.insertRow();
+      for (const text of values) {
+        const cell = document.createElement(values === data.columns ? "th" : "td");
+        cell.textContent = text;
+        row.appendChild(cell);
+      }
+    }
+    panel.replaceChildren(title, summary, table);
+    panel.hidden = false;
+  }
+
+  async function RunCalculation(token, request, compare) {
     const live = () => token === g_app.nToken;
     const clock = new Clock();
     g_app.tmrCalc = clock;
@@ -429,10 +455,53 @@
       return;
     }
 
+    if (compare) {
+      const data = await CallWithLimit(worker, "compare", started, clock, EXACT_LIMIT_MS * 2);
+      if (!live()) return;
+      clock.stop();
+      if (data === TIMED_OUT) {
+        pool.promote();
+        FinishCalculation(token, () => ShowError("Comparison timed out."));
+      } else {
+        FinishCalculation(token, () => data.error ? ShowError(data.error) : ShowComparison(data));
+      }
+      return;
+    }
     let result;
     if (started.needs_exact) {
-      result = await CallWithLimit(worker, "exact", {context: started.context, path: started.path}, clock, EXACT_LIMIT_MS);
+      // Use an idle spare for a provisional value. A phone keeps one worker.
+      let searching = true;
+      const timer = setTimeout(async () => {
+        const spare = pool.spare;
+        if (!live() || !spare?.isReady || spare.pending.size ||
+            request.engine !== "auto" || !started.context.lower) return;
+        try {
+          spare.estimating = true;
+          const estimate = await spare.call("fallback", started);
+          if (!live() || !searching || !estimate.model?.result?.latex) return;
+          estimate.model.exact = {text: "Looking for an exact form…"};
+          estimate.model.steps_state = "loading";
+          HideGraph();
+          await RenderOutput({...estimate, model: {...estimate.model, elapsed: null}});
+        } catch {
+          // The active calculation still owns the final result.
+        } finally {
+          spare.estimating = false;
+        }
+      }, 500);
+      try {
+        result = await CallWithLimit(worker, "exact", started, clock, EXACT_LIMIT_MS);
+      } finally {
+        searching = false;
+        clearTimeout(timer);
+      }
       if (!live()) return;
+      if (result === TIMED_OUT && request.engine !== "auto") {
+        clock.stop();
+        pool.promote();
+        FinishCalculation(token, () => ShowError("The selected engine timed out."));
+        return;
+      }
       if (result === TIMED_OUT && started.timeout_error) {
         // An indefinite integral has no numerical value: the desktop shows its
         // timeout error, so the page does too.
@@ -484,12 +553,15 @@
     // The previous graph belongs to the previous result.
     HideGraph();
     await ShowResult(result, seconds);
-    g_ctl.lblDetail.textContent = `${request.method}  ${seconds.toFixed(3)} s`;
+    const name = request.method === AUTO && request.engine !== "auto"
+      ? (request.engine === "rubi" ? "Rubi rules" : "SymPy") : request.method;
+    g_ctl.lblDetail.textContent = `${name}  ${seconds.toFixed(3)} s`;
     if (!live()) return;
     if (result.plot) {
       SetStatus(STATUS.graph);
       try {
-        ShowGraph(await worker.call("graph", {plot: result.plot}));
+        const svg = await worker.call("graph", {plot: result.plot});
+        if (live()) ShowGraph(svg);
       } catch (error) {
         if (!live()) return;
         console.error("graph:", error);
@@ -507,7 +579,17 @@
   }
 
   function OnCalculate() {
+    StartCalculation(false);
+  }
+
+  function StartCalculation(compare) {
     if (g_app.bBusy) return;
+    $("comparison").hidden = true;
+    if (compare) {
+      g_ctl.lblDetail.textContent = "";
+      HideGraph();
+      ClearOutput();
+    }
     const request = ReadRequest();
     const token = ++g_app.nToken;
     SetBusy(true);
@@ -516,7 +598,7 @@
     // and the status shows the loading step the worker is on.
     const active = pool.active;
     SetStatus(active.isReady ? STATUS.calculating : active.lastProgress || STATUS.python);
-    RunCalculation(token, request).catch((error) => {
+    RunCalculation(token, request, compare).catch((error) => {
       if (token !== g_app.nToken || error instanceof StoppedError) return;
       // web_api catches Python errors, so a thrown failure means the worker
       // itself is in trouble (say out of memory): replace it.
@@ -531,6 +613,8 @@
     g_app.tmrCalc = null;
     pool.promote();
     SetBusy(false);
+    ClearOutput();
+    HideGraph();
     SetStatus(STATUS.cancelled);
   }
 
@@ -540,6 +624,8 @@
       field.setValue("", {silenceNotifications: true});
     }
     g_ctl.cboMethod.value = AUTO;
+    $("comparison").hidden = true;
+    ResetOptions();
     ShowOptions(false);
     ClearError();
     HideGraph();
@@ -598,6 +684,42 @@
     }
   }
 
+  let previewTimer;
+  let previewId = 0;
+
+  function UpdateOptions() {
+    const method = g_ctl.cboMethod.value || AUTO;
+    const fixed = g_app.pInfo?.fixed.includes(method);
+    $("symbolic-options").hidden = method !== AUTO;
+    $("step-options").hidden = !fixed;
+    $("delta").disabled = !fixed;
+    $("compare").textContent = method === AUTO ? "Compare Engines" : "Compare Methods";
+    $("method-info").hidden = method === AUTO;
+    $("method-info").textContent = (g_app.pInfo?.descriptions[method] || []).join(" · ");
+    $("preview").hidden = true;
+    clearTimeout(previewTimer);
+    const id = ++previewId;
+    if (!fixed || g_app.bBusy) return;
+    previewTimer = setTimeout(async () => {
+      if (!pool.active.isReady || g_app.bBusy) return;
+      try {
+        const text = await pool.active.call("preview", {request: ReadRequest()});
+        if (id === previewId) {
+          $("preview").textContent = text;
+          $("preview").hidden = !text;
+        }
+      } catch {
+        // A cancelled calculation can replace the worker during preview.
+      }
+    }, 250);
+  }
+
+  function ResetOptions() {
+    $("engine").value = "auto";
+    $("delta").value = "";
+    UpdateOptions();
+  }
+
   function ShowOptions(open) {
     g_ctl.pnlOptions.hidden = !open;
     g_ctl.cmdOptions.setAttribute("aria-expanded", String(open));
@@ -620,6 +742,7 @@
     }
     const method = row.method || AUTO;
     g_ctl.cboMethod.value = method;
+    ResetOptions();
     if (method !== AUTO) ShowOptions(true);
   }
 
@@ -636,6 +759,8 @@
       if (method !== AUTO) ShowOptions(true);
     }
     g_ctl.cboMethod.disabled = false;
+    $("compare").disabled = g_app.bBusy;
+    UpdateOptions();
     g_app.aExamples = info.examples;
     FillCombo(g_ctl.cboExamples, [
       ["", "Examples…"],
@@ -653,7 +778,7 @@
   // Keeps the four fields (as MathLive values) and the method for the reload.
   function SaveInputs() {
     const method = g_app.pInfo ? g_ctl.cboMethod.value : g_app.szSavedMethod;
-    const saved = {method: method || AUTO, fields: {}};
+    const saved = {method: method || AUTO, engine: $("engine").value, delta: $("delta").value, fields: {}};
     for (const id of FIELD_IDS) saved.fields[id] = g_mapFields[id].getValue();
     try {
       sessionStorage.setItem(UPDATE_KEY, JSON.stringify(saved));
@@ -676,6 +801,9 @@
       g_mapFields[id].setValue(String(saved.fields[id] || ""), {silenceNotifications: true});
     }
     g_app.szSavedMethod = saved.method || AUTO;
+    if (["auto", "sympy", "rubi"].includes(saved.engine)) $("engine").value = saved.engine;
+    $("delta").value = saved.delta || "";
+    if ($("engine").value !== "auto") ShowOptions(true);
   }
 
   g_ctl.cmdCalculate.addEventListener("click", OnCalculate);
@@ -689,6 +817,10 @@
   });
 
   InitFields();
+  $("compare").addEventListener("click", () => StartCalculation(true));
+  g_ctl.cboMethod.addEventListener("change", UpdateOptions);
+  $("delta").addEventListener("input", UpdateOptions);
+  for (const id of FIELD_IDS) g_mapFields[id].addEventListener("input", UpdateOptions);
   InitToolbar();
   RestoreInputs();
   SetBusy(false);
