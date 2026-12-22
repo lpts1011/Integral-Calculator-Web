@@ -68,7 +68,7 @@ class ExactAnswers(unittest.TestCase):
         ]:
             self.assertIsNone(_identify(f, "0", "1", v))
         with patch("mpmath.mp.quad", side_effect=[(1, 0), (1.00001, 0)]):
-            self.assertIsNone(_identify("1", "0", "1", 1))
+            self.assertIsNone(_identify("x", "0", "1", 1))
 
     def test_fallback_preserves_value_and_provenance(self):
         # Match desktop startup. On Windows a cold spawn and the initial
@@ -81,7 +81,10 @@ class ExactAnswers(unittest.TestCase):
             ("improper", "1/(1+x^2)", "inf", math.pi / 2),
         ]:
             context = calculation.read_context(text, "", "0", hi)
-            with patch("calculation.exact_attempt", side_effect=SymbolicTimeoutError()):
+            with (
+                patch("calculation.exact_attempt", side_effect=SymbolicTimeoutError()),
+                patch("rule_answers.ask", return_value=None),
+            ):
                 out = calculation.auto_result(path, context, timeout=None)
             record = calculation.build_record(path, out, context)
             self.assertEqual(record["raw_type"], "recognized")

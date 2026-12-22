@@ -281,6 +281,10 @@ test("special points, step functions and real forms", async ({page}) => {
   // The fraction bar takes the whole sin(x)^2, not only (x)^2.
   expect(await summary("0", "1", "sin(x)^2/(1+x^2)")).toContain("0.17844789");
   expect(await summary("0", "inf", "log(x)^2/(1+x^2)")).toMatch(/pi\^\{3\}/);
+  // The calculator's own rules: a reflection, a hidden binomial, and endless steps of floor.
+  expect(await summary("0", "pi/2", "1/(1+tan(x)^2017)")).toMatch(/frac\{\\\\pi\}\{4\}/);
+  expect(await summary("", "", "x*(1-x)^2014")).toContain("2016");
+  expect(await summary("1", "inf", "1/(floor(x)^2*ceil(x)^2)")).toContain("rules_note");
   // This used to hold the page's worker for more than half a minute.
   const started = Date.now();
   await summary("0", "1", "sin(64*x)^2");

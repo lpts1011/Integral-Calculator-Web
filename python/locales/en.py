@@ -164,6 +164,8 @@ UI = {
     "step_simplify": "Simplify the result",
     "recognized_note": "Recognised from the numerical value (30 digits). No symbolic derivation is available.",
     "step_recognized": "Numerical recognition",
+    "rules_note": "Exact result from the calculator's own rules.",
+    "step_rules": "Method",
     "step_substitution": "Change variables",
     "step_transformed": "Integrate with respect to t",
     "step_partial_fractions": "Decompose into partial fractions",

@@ -505,10 +505,21 @@
       if (result === TIMED_OUT && started.timeout_error) {
         // An indefinite integral has no numerical value: the desktop shows its
         // timeout error, so the page does too.
-        clock.stop();
+        // The calculator's own rules stop by themselves, so they get one try first.
+        clock.pause();
         pool.promote();
-        FinishCalculation(token, () => ShowError(started.timeout_error));
-        return;
+        worker = await ReadyWorker(clock);
+        if (!live()) return;
+        clock.resume();
+        const args = {context: started.context, path: started.path, final: true};
+        result = await CallWithLimit(worker, "fallback", args, clock, 8000);
+        if (!live()) return;
+        if (result === TIMED_OUT || result.error) {
+          clock.stop();
+          if (result === TIMED_OUT) pool.promote();
+          FinishCalculation(token, () => ShowError(started.timeout_error));
+          return;
+        }
       }
       if (result === TIMED_OUT) {
         clock.pause();
@@ -517,7 +528,9 @@
         if (!live()) return;
         SetStatus(STATUS.calculating);
         clock.resume();
-        result = await worker.call("fallback", {context: started.context, path: started.path});
+        result = await worker.call("fallback", {
+          context: started.context, path: started.path, final: true,
+        });
       }
     } else {
       result = await worker.call("numerical", {context: started.context, method: request.method});
