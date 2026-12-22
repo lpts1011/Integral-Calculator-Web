@@ -547,7 +547,7 @@
     if (!live()) return;
     if (result.candidate) {
       const args = {context: started.context, candidate: result.candidate};
-      const identified = await CallWithLimit(worker, "recognize", args, clock, 2000);
+      const identified = await CallWithLimit(worker, "recognize", args, clock, 6000);
       if (!live()) return;
       if (identified === TIMED_OUT) {
         clock.pause();

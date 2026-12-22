@@ -15,9 +15,10 @@ to 1/|x − c| (such as 1/(x log x)) is left undecided.
 
 from __future__ import annotations
 
+import contextlib
 import math
 
-ANALYSIS_SECONDS = 2.0
+ANALYSIS_SECONDS = 4.0
 # Exponents of growth: at least POLE is a pole, at most INTEGRABLE is integrable.
 POLE = 0.98
 INTEGRABLE = 0.9
@@ -29,11 +30,13 @@ DIGITS = 30
 
 
 def analyze(context):
-    """Run in the page's disposable worker."""
-    try:
-        return analyze_bounds(context["resolved_func"], context["lower"], context["upper"])
-    except Exception:
-        return None
+    """The report for a calculator context, or None when it cannot be made in time."""
+    from time_limits import time_limit
+
+    report = None
+    with time_limit(ANALYSIS_SECONDS), contextlib.suppress(Exception):
+        report = analyze_bounds(context["resolved_func"], context["lower"], context["upper"])
+    return report
 
 
 def analyze_bounds(func: str, lower: str, upper: str) -> dict:
@@ -62,7 +65,7 @@ def analyze_bounds(func: str, lower: str, upper: str) -> dict:
         return report
     function = _numeric(expr)
     _points_and_gaps(expr, function, lo, hi, report)
-    _tails(function, lo, hi, report)
+    _tails(expr, function, lo, hi, report)
     _decide(report)
     _symmetry(expr, function, a, b, report)
     _period(expr, lo, hi, report)
@@ -198,14 +201,17 @@ def growth(function, c, side):
 # Infinite limits.
 
 
-def _tails(function, lo, hi, report):
+def _tails(expr, function, lo, hi, report):
+    from symbolic_methods import _waves_run_away
+
     from solving import oo
 
     for end, sign in ((hi, 1), (lo, -1)):
         if end in (oo, -oo):
-            report["tails"].append(
-                {"end": "∞" if sign > 0 else "-∞", "kind": _tail(function, sign)}
-            )
+            # One value of cos(3^x) at x = 10^4 takes thousands of digits, at 10^8 forever.
+            endless = _waves_run_away(expr, 0.0, sign * math.inf)
+            kind = "unclear" if endless else _tail(function, sign)
+            report["tails"].append({"end": "∞" if sign > 0 else "-∞", "kind": kind})
 
 
 def _tail(function, sign):

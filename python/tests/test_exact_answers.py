@@ -10,10 +10,8 @@ from parser_utils import evaluate_symbolic_function, parse_input_to_solving, x_s
 from result_presenter import build_result_summary, build_symbolic_steps
 from root_substitution import substitute_roots
 from step_explainer import build_steps_for_record
-from symbolic_methods import SymbolicTimeoutError
 from value_recognition import _identify, recognize_value
 
-from locales.en import UI
 from solving import Rational, simplify
 
 ROOT = "(x^(1/3)-1)^(1/3)"
@@ -71,28 +69,24 @@ class ExactAnswers(unittest.TestCase):
         with patch("mpmath.mp.quad", side_effect=[(1, 0), (1.00001, 0)] * 2):
             self.assertIsNone(_identify("x", "0", "1", 1))
 
-    def test_fallback_preserves_value_and_provenance(self):
-        # Match desktop startup. On Windows a cold spawn and the initial
-        # imports can consume the entire optional recognition budget.
-        from symbolic_service import warm_up
+    def test_a_number_after_the_time_limit_is_recognised_by_the_page(self):
+        import web_api
+        from time_limits import OutOfTime
 
-        warm_up()
         for path, text, hi, v in [
             ("exact", ROOT, "1", -81 / 140),
             ("improper", "1/(1+x^2)", "inf", math.pi / 2),
         ]:
             context = calculation.read_context(text, "", "0", hi)
             with (
-                patch("calculation.exact_attempt", side_effect=SymbolicTimeoutError()),
+                patch("calculation.exact_attempt", side_effect=OutOfTime()),
                 patch("rule_answers.ask", return_value=None),
             ):
-                out = calculation.auto_result(path, context, timeout=None)
-            record = calculation.build_record(path, out, context)
-            self.assertEqual(record["raw_type"], "recognized")
-            self.assertAlmostEqual(record["numeric_value"], v)
-            self.assertEqual(build_result_summary(record)["exact"]["note_key"], "recognized_note")
-            self.assertIn(UI["recognized_note"], build_steps_for_record(record))
-            self.assertEqual([s["key"] for s in build_symbolic_steps(record)], ["step_recognized"])
+                shown = web_api.exact(context, path)
+            self.assertAlmostEqual(shown["candidate"]["numeric_value"], v)
+            found = web_api.recognize(context, shown["candidate"])
+            self.assertEqual(found["model"]["exact"]["note_key"], "recognized_note")
+            self.assertEqual([step["key"] for step in found["steps"]], ["step_recognized"])
 
     def test_timeout_and_cancel(self):
         ctx = calculation.read_context("sin(x^2)", "", "0", "1")

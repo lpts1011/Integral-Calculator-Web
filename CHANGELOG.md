@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [9.2] - 2026-12-23
+
 ### Added
 
 - The calculator's own rules now answer integrals of the kind set in the MIT Integration Bee. They cover symmetry of the interval, x → 1/x, whole periods, endless sums over floor and ceil, Glasser's theorem on the whole line, residues, the beta function, and antiderivatives with roots or powers in the thousands. For example, ∫ dx/((x − 1)·∜(x³ + x)) has a closed form, x(1 − x)²⁰¹⁴ is integrated at once, and the integral of 1/(1 + tan²⁰¹⁷ x) from 0 to π/2 is π/4. Every antiderivative is differentiated back, and the result names the method used.
@@ -9,6 +11,9 @@
 - Well-known hard definite integrals get an exact value: ln²(sin x), ln Γ(x), ln(ln(tan x)) (Vardi), x/((e^(2πx) − 1)(1 + x²)) (Binet), ln(1 + x^(2+√3))/(1 + x) (Herglotz) and others. More combinations of π, logarithms, ζ(3), Γ(1/4), Γ(1/3) and Euler's constant are recognised, and so are logarithms and arctangents of roots, such as 4π·arctan(1/√φ).
 - Two more rules: Frullani's theorem, as in ∫ (arctan(πx) − arctan x)/x dx = (π/2)·ln π on [0, ∞), and waves that fade by the same factor every period, such as e^(−2x)·|sin x|.
 - More short answers come from the calculator's own rules: √(1 ± sin u) and √(1 ± cos u), products with ln|u| such as tan(x)·ln|sec x|, and roots of quotients such as √(x/(1 − x³)). The Bessel values J₀, J₁, I₀ and I₁ are recognised, so the integral of e^(sin x) from 0 to 2π is 2π·I₀(1).
+- Rational functions of x and the root of a quadratic are integrated with Euler's substitutions. Nested roots such as √(x² + 1 + √(x⁴ + x² + 1)) are split into two simple roots, and x/√(x⁴ + 10x² − 96x − 71) has its known logarithm.
+- Answers with thousands of digits are written as powers or factorials. The integral of x²⁰²⁴·log₂₀₂₄(x) from 0 to 2024 is 2024²⁰²⁵/2025 − 2024²⁰²⁵/(4100625·ln 2024), and the integral of (x − ⌊x⌋)/x from 1 to 2022 is 2021 − 2021·ln 2022 + ln(2021!).
+- Glaisher's constant and Li₃(1 + i) are recognised, as in the integrals of x·ln Γ(x) and arctan(x)·ln(1 + x²)/x from 0 to 1. Glaisher can be typed.
 - Catalan, EulerGamma and zeta(…) can be typed.
 
 ### Fixed
@@ -19,9 +24,9 @@
 - A convergent integral is no longer called divergent when SymPy returns no number, as for e⁻ˣ·√(1 + cot²(arccos e⁻ˣ)) on [0, 1].
 - Integrals over an infinite interval with fast-growing exponentials get their value instead of an error.
 - Powers and rates in the thousands no longer stop the calculator for a minute or more.
-- An answer with thousands of digits gives a clear message.
+- An answer with thousands of digits that has no short form gives a clear message.
 - A root of a sum of waves, such as √(3 − 3·sin 4x), no longer keeps the calculator's own rules busy without end.
-- The search for a step-by-step derivation stops after 8 seconds and the calculator's own rules answer instead. tan(x)·ln|sec x| and (1 − 2x)/((1 + x)²·x^(2/3)) used to reach the time limit.
+- Every part of a calculation now has its own time limit in the browser: the convergence check, the search for a derivation, the calculator's own rules and SymPy. A definite integral that keeps SymPy busy gets its number and a recognised form within the page's limit, instead of a restart after 20 seconds. tan(x)·ln|sec x| and (1 − 2x)/((1 + x)²·x^(2/3)) no longer reach the limit.
 
 ## [9.1] - 2026-12-22
 

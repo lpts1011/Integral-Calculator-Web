@@ -6,9 +6,15 @@ import time
 import calculation
 import integral_analysis
 from integration_engine import CalculationCancelled
+from time_limits import time_limit
 
 # The derivation with steps gets this long before the calculator's own rules are asked.
 STEP_SECONDS = 8.0
+# The same for a definite integral, where the derivation only decides who goes first.
+LESSON_SECONDS = 3.0
+# SymPy gets this long for a definite integral; then the number is shown and recognised.
+SYMPY_SECONDS = 7.0
+RULE_SECONDS = 5.0
 
 
 def run_auto(path, context, *, timeout=None, cancel=None):
@@ -29,25 +35,26 @@ def run_auto(path, context, *, timeout=None, cancel=None):
 def _without_steps(context):
     """A definite integral whose integrand no textbook rule integrates.
 
-    SymPy has no time limit of its own here: it can use up the page's limit on
-    such an integral, while the calculator's rules stop after three seconds.
+    SymPy can take all its time on such an integral, so the calculator's own
+    rules are asked first.
     """
     if not context["lower"]:
         return False
-    from teaching_steps import time_limit
-
     try:
-        with time_limit(STEP_SECONDS):
+        with time_limit(LESSON_SECONDS):
             return calculation._derive_lesson(context["resolved_func"]) is None
     except Exception:
         return True
+    return True  # Out of time.
 
 
 def own_answer(path, context):
     """An answer from the calculator's own rules, or None."""
     import rule_answers
 
-    found = rule_answers.ask(context, timeout=None)
+    found = None
+    with time_limit(RULE_SECONDS):
+        found = rule_answers.ask(context, timeout=None)
     if not found:
         return None
     if not context["lower"]:
@@ -60,8 +67,7 @@ def own_answer(path, context):
 
 
 def _antiderivative(path, context, timeout, cancel, asked):
-    from teaching_steps import time_limit
-
+    result = None
     with time_limit(STEP_SECONDS) as limit:
         result = _teaching(context)
     if result is not None:
@@ -76,8 +82,6 @@ def _antiderivative(path, context, timeout, cancel, asked):
 
 
 def _definite(path, context, timeout, cancel, asked, analysis):
-    from symbolic_methods import SymbolicTimeoutError
-
     def exact_or_number():
         out = calculation.exact_attempt(context, timeout=timeout, cancel=cancel)
         if _divergent(out) and analysis and analysis.get("convergence") == "convergent":
@@ -87,22 +91,19 @@ def _definite(path, context, timeout, cancel, asked, analysis):
         return calculation.finish_exact(path, context, out, cancel=cancel), out.get("unchecked")
 
     failure, result, unchecked = None, None, False
-    try:
-        result, unchecked = exact_or_number()
-    except SymbolicTimeoutError:
-        from value_recognition import recognize_value
-
-        result = calculation.numerical_fallback_result(context, path, cancel=cancel)
-        value = result["numeric"][0] if path == "improper" else result["numeric_value"]
-        if form := recognize_value(context, value, cancel):
-            return {**result, "recognized": form}
-    except ValueError as error:
-        failure = error
+    with time_limit(SYMPY_SECONDS):
+        try:
+            result, unchecked = exact_or_number()
+        except ValueError as error:
+            failure = error
     unevaluated = result is None or result.get("raw_type", result.get("type")) == "unevaluated"
     if (unevaluated or unchecked) and not asked:
         found = own_answer(path, context)
         if found is not None and (result is None or found.get("exact_source")):
             return found
+    if result is None and failure is None:
+        # SymPy ran out of time. The page tries to recognise this number.
+        result = calculation.numerical_fallback_result(context, path, cancel=cancel)
     if result is None:
         raise failure
     if calculation.written_with_i(path, result):
