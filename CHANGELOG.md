@@ -8,6 +8,7 @@
 - More constants are recognised from a number, such as 2π²/3 − 73/12, Catalan's constant and ζ(3), in a fraction of the time.
 - Well-known hard definite integrals get an exact value: ln²(sin x), ln Γ(x), ln(ln(tan x)) (Vardi), x/((e^(2πx) − 1)(1 + x²)) (Binet), ln(1 + x^(2+√3))/(1 + x) (Herglotz) and others. More combinations of π, logarithms, ζ(3), Γ(1/4), Γ(1/3) and Euler's constant are recognised, and so are logarithms and arctangents of roots, such as 4π·arctan(1/√φ).
 - Two more rules: Frullani's theorem, as in ∫ (arctan(πx) − arctan x)/x dx = (π/2)·ln π on [0, ∞), and waves that fade by the same factor every period, such as e^(−2x)·|sin x|.
+- More short answers come from the calculator's own rules: √(1 ± sin u) and √(1 ± cos u), products with ln|u| such as tan(x)·ln|sec x|, and roots of quotients such as √(x/(1 − x³)). The Bessel values J₀, J₁, I₀ and I₁ are recognised, so the integral of e^(sin x) from 0 to 2π is 2π·I₀(1).
 - Catalan, EulerGamma and zeta(…) can be typed.
 
 ### Fixed
@@ -19,6 +20,8 @@
 - Integrals over an infinite interval with fast-growing exponentials get their value instead of an error.
 - Powers and rates in the thousands no longer stop the calculator for a minute or more.
 - An answer with thousands of digits gives a clear message.
+- A root of a sum of waves, such as √(3 − 3·sin 4x), no longer keeps the calculator's own rules busy without end.
+- The search for a step-by-step derivation stops after 8 seconds and the calculator's own rules answer instead. tan(x)·ln|sec x| and (1 − 2x)/((1 + x)²·x^(2/3)) used to reach the time limit.
 
 ## [9.1] - 2026-12-22
 

@@ -1,6 +1,9 @@
 """Render supported rules from the manual integration tree."""
 
+import time
+from contextlib import contextmanager
 from threading import Lock
+from types import SimpleNamespace
 
 from rubi_teaching import RubiReduction, RubiRewrite, RubiSubstitution, rubi_rule
 
@@ -355,6 +358,36 @@ def _derive_absolute_value(expr, variable):
     return answer.xreplace({real: variable}), steps
 
 
+@contextmanager
+def time_limit(seconds):
+    """SymPy's rule search stops after ``seconds``; ``reached`` then says that it did.
+
+    The search calls itself for every substep, so that call is the place to look at
+    the clock. Nothing else can stop it in the browser.
+    """
+    from solving.integrals import manualintegrate
+
+    search = manualintegrate.integral_steps
+    limit = SimpleNamespace(reached=False)
+    deadline = time.monotonic() + seconds
+
+    def timed(*args, **options):
+        if time.monotonic() > deadline:
+            limit.reached = True
+            raise TimeoutError
+        return search(*args, **options)
+
+    manualintegrate.integral_steps = timed
+    try:
+        yield limit
+    finally:
+        manualintegrate.integral_steps = search
+        if limit.reached:
+            # Unfinished substeps are marked as loops, which would block them next time.
+            manualintegrate._integral_cache.clear()
+            manualintegrate._parts_u_cache.clear()
+
+
 def derive_antiderivative(expr, variable):
     """Return a checked primitive and a complete supported derivation."""
     if expr.count_ops() > 70:
@@ -379,8 +412,6 @@ def derive_methods(expr, variable, *, limit=METHOD_LIMIT, budget=METHOD_SECONDS)
     integration by parts with each factor as u. Two derivations count as the same
     method when their steps are the same kinds of step.
     """
-    import time
-
     if expr.count_ops() > 70:
         return []
     deadline = time.monotonic() + budget

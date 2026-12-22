@@ -12,6 +12,7 @@ import math
 SECONDS = 5.0
 
 METHODS = {
+    "_absolute_logarithms": "log|u| is integrated like log(u), on either side of the zeros of u.",
     "_huge_powers": "Substitute the base of the large power, so that nothing has to be expanded.",
     "_fast_waves": "Product-to-sum identities combine the fast waves into one.",
     "_by_known_derivative": "The integrand is a multiple of the derivative of an inverse function.",
@@ -33,6 +34,8 @@ METHODS = {
     "_odd": "An odd function on a symmetric interval: the two halves cancel.",
     "_steps": "Split at every step of floor or ceil and add the pieces. An endless sum is added "
     "up to 30 digits and recognised.",
+    "_root_of_square": "The expression under the root is a perfect square, so the root is an "
+    "absolute value; split where it is 0.",
     "_whole_periods": "The interval is a whole number of periods: integrate one and multiply.",
     "_shrinking_waves": "The wave repeats, smaller by the same factor each period: integrate one "
     "period and add a geometric series.",
@@ -137,10 +140,10 @@ def _plausible(value: float, func: str, lower: str, upper: str) -> bool:
 
 
 def wanted_first(context: dict) -> bool:
-    """Whether the rules should be asked before the engines: floor, huge powers, many periods."""
+    """Whether the rules should be asked before the engines: floor, huge powers, many periods, ln|u|."""
     from parser_utils import evaluate_symbolic_function, parse_input_to_solving
 
-    from solving import ceiling, floor
+    from solving import Abs, ceiling, floor, log
 
     try:
         import antiderivative_rules
@@ -149,7 +152,8 @@ def wanted_first(context: dict) -> bool:
         if antiderivative_rules.needs_rules_first(expr):
             return True
         if not context["lower"]:
-            return False
+            # No engine integrates these quickly, and none of them has a derivation to show.
+            return any(isinstance(part.args[0], Abs) for part in expr.atoms(log))
         if expr.has(floor, ceiling):
             return True
         a, b = (parse_input_to_solving(context[key]) for key in ("lower", "upper"))

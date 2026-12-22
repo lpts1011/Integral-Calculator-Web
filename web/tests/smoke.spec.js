@@ -304,3 +304,21 @@ test("special points, step functions and real forms", async ({page}) => {
   await summary("0", "1", "sin(64*x)^2");
   expect(Date.now() - started).toBeLessThan(15_000);
 });
+
+test("integrals whose derivation never ends are answered by the rules", async ({page}) => {
+  test.setTimeout(120_000);
+  await page.goto("./");
+  await waitReady(page);
+  for (const [func, lower, upper, answer] of [
+    ["tan(x)*log(abs(sec(x)))", "", "", /sec/],
+    ["sqrt(1-sin(2*x))", "", "", /sin/],
+    ["sqrt(x/(1-x^3))", "", "", /1 - x\^\{3\}/],
+    ["(1-2*x)/((1+x)^2*x^(2/3))", "", "", /x \+ 1/],
+    ["exp(sin(x))", "0", "2*pi", /I_\{0\}/],
+  ]) {
+    await fill(page, {lower, upper, func});
+    await calculate(page);
+    await expect(page.locator("#error"), func).toHaveText("");
+    expect(JSON.stringify((await snapshot(page, "summary")).model), func).toMatch(answer);
+  }
+});

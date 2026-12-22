@@ -7,6 +7,9 @@ import calculation
 import integral_analysis
 from integration_engine import CalculationCancelled
 
+# The derivation with steps gets this long before the calculator's own rules are asked.
+STEP_SECONDS = 8.0
+
 
 def run_auto(path, context, *, timeout=None, cancel=None):
     import rule_answers
@@ -31,8 +34,11 @@ def _without_steps(context):
     """
     if not context["lower"]:
         return False
+    from teaching_steps import time_limit
+
     try:
-        return calculation._derive_lesson(context["resolved_func"]) is None
+        with time_limit(STEP_SECONDS):
+            return calculation._derive_lesson(context["resolved_func"]) is None
     except Exception:
         return True
 
@@ -54,11 +60,16 @@ def own_answer(path, context):
 
 
 def _antiderivative(path, context, timeout, cancel, asked):
-    result = _teaching(context)
+    from teaching_steps import time_limit
+
+    with time_limit(STEP_SECONDS) as limit:
+        result = _teaching(context)
     if result is not None:
         return result
     if not asked and (result := own_answer(path, context)) is not None:
         return result  # SymPy could use up the page's limit before they are asked.
+    if limit.reached and (result := _teaching(context)) is not None:
+        return result  # The rules know no answer, so the steps may take their time.
     out = calculation.exact_attempt(context, timeout=timeout, cancel=cancel)
     good = out.get("raw_type") == "exact" and _trusted(context, out["raw_result"])
     return out if good else calculation.no_closed_form(context)
