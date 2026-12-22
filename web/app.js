@@ -528,9 +528,18 @@
         if (!live()) return;
         SetStatus(STATUS.calculating);
         clock.resume();
-        result = await worker.call("fallback", {
-          context: started.context, path: started.path, final: true,
-        });
+        const args = {context: started.context, path: started.path};
+        result = await CallWithLimit(worker, "fallback", {...args, final: true}, clock, 8000);
+        if (!live()) return;
+        if (result === TIMED_OUT) {
+          // A rule can wait for SymPy without end: then only the number is asked for.
+          clock.pause();
+          pool.promote();
+          worker = await ReadyWorker(clock);
+          if (!live()) return;
+          clock.resume();
+          result = await worker.call("fallback", args);
+        }
       }
     } else {
       result = await worker.call("numerical", {context: started.context, method: request.method});
