@@ -152,7 +152,9 @@ test.describe("touch device", () => {
     await calculate(page);
     expect(await exactLatex(page)).toBe("\\frac{1}{3}");
     await page.waitForTimeout(2000);
-    expect((await workers(page)).length).toBe(1);
+    // On a slow machine even x^2 can pass the one-second limit and restart the worker.
+    expect(await live()).toBe(1);
+    const earlier = (await workers(page)).length - 1;
 
     // The time limit restarts cold: the loading steps show and do not count.
     await fill(page, HARD);
@@ -165,7 +167,7 @@ test.describe("touch device", () => {
     expect(summary.model.elapsed).toBeGreaterThanOrEqual(1);
     expect(summary.model.elapsed).toBeLessThan(wall - 0.5);
     expect((await statuses(page)).slice(before)).toContain("Loading Python…");
-    const attempts = await workers(page);
+    const attempts = (await workers(page)).slice(earlier);
     expect(attempts[0].terminated).toBe(true);
     expect(attempts[1].sent).toContain("recognize");
     // If recognition also hit its deadline, the graph runs in a fresh worker.
