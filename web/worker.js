@@ -185,9 +185,11 @@ async function handle(message) {
     case "start":
       return callPython("start", [message.request]);
     case "exact":
+      await needScipy(STATUS.calculating);
+      return callPython("exact", [message.context, message.path]);
     case "fallback":
       await needScipy(STATUS.calculating);
-      return callPython(message.type, [message.context, message.path, Boolean(message.final)]);
+      return callPython("fallback", [message.context, message.path, Boolean(message.final)]);
     case "recognize":
       return callPython("recognize", [message.context, message.candidate]);
     case "numerical":

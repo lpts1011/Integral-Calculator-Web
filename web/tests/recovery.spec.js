@@ -127,8 +127,8 @@ test.describe("desktop", () => {
     await expect(error).toContainText(
       "Error in integration: Symbolic integration exceeded 1 seconds. Try numerical integration"
     );
-    // No numerical fallback is tried: there are no limits to integrate over.
-    for (const worker of await workers(page)) expect(worker.sent).not.toContain("fallback");
+    // Only the calculator's own rules were asked again: there are no limits to integrate over.
+    for (const worker of await workers(page)) expect(worker.sent).not.toContain("numerical");
     // The busy worker was replaced, and the next calculation works.
     await fill(page, SQUARE);
     await calculate(page);

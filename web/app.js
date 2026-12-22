@@ -660,7 +660,7 @@
   function OnReset() {
     if (g_app.bBusy) OnCancel();
     for (const field of Object.values(g_mapFields)) {
-      field.setValue("", {silenceNotifications: true});
+      SetFieldText(field, "");
     }
     g_ctl.cboMethod.value = AUTO;
     $("comparison").hidden = true;
@@ -705,6 +705,34 @@
       return true;
     }
     return false;
+  }
+
+  // MathLive remembers the last keys for its shortcuts. After sin(x)/x and Reset,
+  // typing x read "xx" as a times sign and brought the old formula back.
+  // A move command makes it forget them.
+  function SetFieldText(field, text, format) {
+    field.setValue(text, {...(format ? {format} : {}), silenceNotifications: true});
+    field.executeCommand("moveToMathfieldEnd");
+  }
+
+  const g_mapDigitBefore = new WeakMap();
+
+  // MathLive leaves the exponent after its first digit, so x^10 became x^1 times 0.
+  // A digit typed straight after such a digit goes on in the exponent.
+  function ExtendExponent(event) {
+    const field = event.currentTarget;
+    const digit = /^[0-9]$/.test(event.key) && !(event.ctrlKey || event.metaKey || event.altKey);
+    const follows = g_mapDigitBefore.get(field);
+    g_mapDigitBefore.set(field, digit);
+    if (!digit || !follows || !field.selectionIsCollapsed) return;
+    const end = field.position;
+    const before = field.getElementInfo(end);
+    if (!before || !/^\^(\{[0-9]+\}|[0-9])$/.test(before.latex || "")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    field.position = end - 1;
+    field.insert(event.key, {format: "latex", selectionMode: "after"});
+    field.position = end + 1;
   }
 
   function DivideByTyping(event) {
@@ -770,6 +798,8 @@
         ...INVERSE_NAMES,
       };
       field.addEventListener("keydown", DivideByTyping, {capture: true});
+      field.addEventListener("keydown", ExtendExponent, {capture: true});
+      field.addEventListener("pointerdown", () => g_mapDigitBefore.set(field, false));
       field.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
@@ -833,7 +863,7 @@
 
   function LoadExample(row) {
     for (const id of FIELD_IDS) {
-      g_mapFields[id].setValue(row[id] || "", {format: "ascii-math", silenceNotifications: true});
+      SetFieldText(g_mapFields[id], row[id] || "", "ascii-math");
     }
     const method = row.method || AUTO;
     g_ctl.cboMethod.value = method;
@@ -893,7 +923,7 @@
     }
     if (!saved || typeof saved.fields !== "object") return;
     for (const id of FIELD_IDS) {
-      g_mapFields[id].setValue(String(saved.fields[id] || ""), {silenceNotifications: true});
+      SetFieldText(g_mapFields[id], String(saved.fields[id] || ""));
     }
     g_app.szSavedMethod = saved.method || AUTO;
     if (["auto", "sympy", "rubi"].includes(saved.engine)) $("engine").value = saved.engine;

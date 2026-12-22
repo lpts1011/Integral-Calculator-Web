@@ -147,10 +147,10 @@ test("Rubi rule families render through the browser calculation flow", async ({p
 test("Auto labels a numerical recognition after the exact deadline", async ({page}) => {
   await page.goto("./?exactLimit=0.001");
   await waitReady(page);
-  await fill(page, {lower: "0", upper: "1", func: "1/(1+x^2)"});
+  await fill(page, {lower: "0", upper: "1", func: "atan(x)/x"});
   await calculate(page);
   const summary = await snapshot(page, "summary");
-  expect(summary.model.exact.latex).toBe("\\frac{\\pi}{4}");
+  expect(summary.model.exact.latex).toBe("G");
   expect(summary.model.exact.note_key).toBe("recognized_note");
   expect(summary.model.steps.map(step => step.key)).toEqual(["step_recognized"]);
 });
@@ -257,6 +257,20 @@ test("step preview, graph panels and numerical comparison", async ({page}) => {
   await expect(page.locator("#comparison tr")).toHaveCount(11);
   await page.selectOption("#method", "Gaussian Quadrature");
   await expect(page.locator("#delta")).toBeDisabled();
+});
+
+test("a reset field does not bring the old formula back, and long exponents stay whole", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  const field = page.locator("#function");
+  await field.evaluate((f) => f.focus());
+  await page.waitForTimeout(200);
+  await page.keyboard.type("sin(x)/x", {delay: 40});
+  await page.locator("#reset").click();
+  await field.evaluate((f) => f.focus());
+  await page.waitForTimeout(200);
+  await page.keyboard.type("x^12", {delay: 40});
+  expect(await field.evaluate((f) => f.getValue("ascii-math"))).toBe("x^(12)");
 });
 
 test("special points, step functions and real forms", async ({page}) => {
