@@ -1,6 +1,6 @@
 # Release history
 
-## [Unreleased]
+## [9.1] - 2026-12-22
 
 ### Fixed
 
