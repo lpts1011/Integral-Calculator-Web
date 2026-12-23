@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [9.3] - 2026-12-23
+
 ### Added
 
 - The letter after d can be changed. ∫ x·t² dt integrates over t with x as a constant. The answer, the steps and the graph use the chosen letter, which can also be Greek, such as θ. An empty box means x.
