@@ -1,5 +1,6 @@
 """Render supported rules from the manual integration tree."""
 
+import time
 from threading import Lock
 
 from rubi_teaching import RubiReduction, RubiRewrite, RubiSubstitution, rubi_rule
@@ -379,8 +380,6 @@ def derive_methods(expr, variable, *, limit=METHOD_LIMIT, budget=METHOD_SECONDS)
     integration by parts with each factor as u. Two derivations count as the same
     method when their steps are the same kinds of step.
     """
-    import time
-
     if expr.count_ops() > 70:
         return []
     deadline = time.monotonic() + budget

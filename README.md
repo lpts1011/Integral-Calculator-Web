@@ -4,7 +4,7 @@
 
 [![Web checks and deployment](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml)
 
-**v9.1 · Expert Edition** calculates definite, indefinite and improper integrals in your browser. Pyodide runs the Python engine on your device. The site serves its own computation libraries and fonts.
+**v9.2 · Expert Edition** calculates definite, indefinite and improper integrals in your browser. Pyodide runs the Python engine on your device. The site serves its own computation libraries and fonts.
 
 ## Try it
 

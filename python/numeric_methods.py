@@ -108,6 +108,71 @@ def gamma_poles(expr, lo, hi, limit=1000):
     return points
 
 
+def is_too_long_to_solve(expr):
+    """Powers such as tan(x)^2017, which an algebraic solver would expand."""
+    from solving import Pow
+
+    return any(
+        part.exp.is_number and part.exp.is_real and abs(part.exp) > 40 and part.base.has(x_sym)
+        for part in expr.atoms(Pow)
+        if part.base != x_sym or part.exp.is_Integer
+    )
+
+
+def _rational_poles(expr, lo, hi):
+    """Real zeros of every denominator in a long rational formula, without a general solver."""
+    from solving import Pow, together
+
+    found = {}
+    for part in expr.atoms(Pow):
+        if not (part.exp.is_Integer and part.exp < 0) or not part.base.has(x_sym):
+            continue
+        top = together(part.base).as_numer_denom()[0].as_poly(x_sym)
+        if top is None or top.degree() < 1:
+            continue
+        if top.degree() > 4 and top.domain.is_QQ | top.domain.is_ZZ and not top.count_roots():
+            continue  # Counting takes no time; isolating the roots of degree 18 takes seconds.
+        for root in top.real_roots(multiple=False):
+            value = float(root[0].evalf(20))
+            if lo <= value <= hi:
+                found.setdefault(round(value, 12), root[0])
+    return [found[key] for key in sorted(found)]
+
+
+def _scanned_zeros(denominator, lo, hi, samples=4001):
+    """Zeros of ``denominator`` on [lo, hi] found from sign changes, to 45 digits."""
+    import mpmath
+
+    from solving import Float, Integer, Rational, lambdify, nsimplify, pi
+
+    if not denominator.has(x_sym) or lo == hi:
+        return []
+    with np.errstate(all="ignore"):
+        nodes = np.linspace(lo, hi, samples)
+        values = numeric_values(build_numeric_callable(denominator), nodes)
+    function = lambdify(x_sym, denominator, "mpmath")
+    found = [nodes[i] for i in np.flatnonzero(values == 0)]
+    for i in np.flatnonzero(np.sign(values[:-1]) * np.sign(values[1:]) < 0):
+        with mpmath.workdps(50):
+            left, right = mpmath.mpf(float(nodes[i])), mpmath.mpf(float(nodes[i + 1]))
+            sign = mpmath.sign(function(left))
+            size = abs(function(left)) + abs(function(right))
+            for _ in range(160):
+                middle = (left + right) / 2
+                if mpmath.sign(function(middle)) == sign:
+                    left = middle
+                else:
+                    right = middle
+            if abs(function(right)) < size:  # A pole of the denominator is no zero.
+                found.append(Float(right, 45))
+    exact = []
+    for point in found:
+        plain = nsimplify(point, [pi], rational=None, tolerance=1e-15)
+        near = plain if isinstance(plain, (Integer, Rational)) or plain.has(pi) else point
+        exact.append(near if hasattr(near, "evalf") else Float(near, 45))
+    return exact
+
+
 def _find_symbolic_singularities_uncached(expr, a, b):
     if not (np.isfinite(a) and np.isfinite(b)):
         return []
@@ -116,6 +181,10 @@ def _find_symbolic_singularities_uncached(expr, a, b):
 
     from solving import FiniteSet, ImageSet, S, Union
 
+    if is_too_long_to_solve(expr):
+        return _scanned_zeros(expr.as_numer_denom()[1], lo, hi)
+    if expr.count_ops() >= 18 and expr.is_rational_function(x_sym):
+        return _rational_poles(expr, lo, hi)
     try:
         singular = singularities(expr, x_sym)
     except Exception:

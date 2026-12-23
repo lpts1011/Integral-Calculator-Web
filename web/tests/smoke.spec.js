@@ -147,10 +147,10 @@ test("Rubi rule families render through the browser calculation flow", async ({p
 test("Auto labels a numerical recognition after the exact deadline", async ({page}) => {
   await page.goto("./?exactLimit=0.001");
   await waitReady(page);
-  await fill(page, {lower: "0", upper: "1", func: "1/(1+x^2)"});
+  await fill(page, {lower: "0", upper: "1", func: "atan(x)/x"});
   await calculate(page);
   const summary = await snapshot(page, "summary");
-  expect(summary.model.exact.latex).toBe("\\frac{\\pi}{4}");
+  expect(summary.model.exact.latex).toBe("G");
   expect(summary.model.exact.note_key).toBe("recognized_note");
   expect(summary.model.steps.map(step => step.key)).toEqual(["step_recognized"]);
 });
@@ -259,6 +259,20 @@ test("step preview, graph panels and numerical comparison", async ({page}) => {
   await expect(page.locator("#delta")).toBeDisabled();
 });
 
+test("a reset field does not bring the old formula back, and long exponents stay whole", async ({page}) => {
+  await page.goto("./");
+  await waitReady(page);
+  const field = page.locator("#function");
+  await field.evaluate((f) => f.focus());
+  await page.waitForTimeout(200);
+  await page.keyboard.type("sin(x)/x", {delay: 40});
+  await page.locator("#reset").click();
+  await field.evaluate((f) => f.focus());
+  await page.waitForTimeout(200);
+  await page.keyboard.type("x^12", {delay: 40});
+  expect(await field.evaluate((f) => f.getValue("ascii-math"))).toBe("x^(12)");
+});
+
 test("special points, step functions and real forms", async ({page}) => {
   await page.goto("/");
   await waitReady(page);
@@ -281,8 +295,30 @@ test("special points, step functions and real forms", async ({page}) => {
   // The fraction bar takes the whole sin(x)^2, not only (x)^2.
   expect(await summary("0", "1", "sin(x)^2/(1+x^2)")).toContain("0.17844789");
   expect(await summary("0", "inf", "log(x)^2/(1+x^2)")).toMatch(/pi\^\{3\}/);
+  // The calculator's own rules: a reflection, a hidden binomial, and endless steps of floor.
+  expect(await summary("0", "pi/2", "1/(1+tan(x)^2017)")).toMatch(/frac\{\\\\pi\}\{4\}/);
+  expect(await summary("", "", "x*(1-x)^2014")).toContain("2016");
+  expect(await summary("1", "inf", "1/(floor(x)^2*ceil(x)^2)")).toContain("rules_note");
   // This used to hold the page's worker for more than half a minute.
   const started = Date.now();
   await summary("0", "1", "sin(64*x)^2");
   expect(Date.now() - started).toBeLessThan(15_000);
+});
+
+test("integrals whose derivation never ends are answered by the rules", async ({page}) => {
+  test.setTimeout(120_000);
+  await page.goto("./");
+  await waitReady(page);
+  for (const [func, lower, upper, answer] of [
+    ["tan(x)*log(abs(sec(x)))", "", "", /sec/],
+    ["sqrt(1-sin(2*x))", "", "", /sin/],
+    ["sqrt(x/(1-x^3))", "", "", /1 - x\^\{3\}/],
+    ["(1-2*x)/((1+x)^2*x^(2/3))", "", "", /x \+ 1/],
+    ["exp(sin(x))", "0", "2*pi", /I_\{0\}/],
+  ]) {
+    await fill(page, {lower, upper, func});
+    await calculate(page);
+    await expect(page.locator("#error"), func).toHaveText("");
+    expect(JSON.stringify((await snapshot(page, "summary")).model), func).toMatch(answer);
+  }
 });

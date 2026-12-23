@@ -1,56 +1,118 @@
 """Browser dispatch. The page controls cancellation and worker deadlines."""
 
+import contextlib
 import time
 
 import calculation
 import integral_analysis
 from integration_engine import CalculationCancelled
+from time_limits import time_limit
+
+# The derivation with steps gets this long before the calculator's own rules are asked.
+STEP_SECONDS = 8.0
+# The same for a definite integral, where the derivation only decides who goes first.
+LESSON_SECONDS = 3.0
+# SymPy gets this long for a definite integral; then the number is shown and recognised.
+SYMPY_SECONDS = 7.0
+RULE_SECONDS = 5.0
 
 
 def run_auto(path, context, *, timeout=None, cancel=None):
+    import rule_answers
+
     analysis = integral_analysis.analyze(context)
     result = calculation.analysis_decision(path, context, analysis)
+    early = result is None and (rule_answers.wanted_first(context) or _without_steps(context))
+    if early:
+        result = own_answer(path, context)
     if result is None and not context["lower"]:
-        result = _teaching(context)
+        result = _antiderivative(path, context, timeout, cancel, early)
     if result is None:
-        from symbolic_methods import SymbolicTimeoutError
-
-        try:
-            out = calculation.exact_attempt(context, timeout=timeout, cancel=cancel)
-            result = calculation.finish_exact(path, context, out, cancel=cancel)
-            if calculation.written_with_i(path, result):
-                result = _real_form(path, context, result, cancel)
-        except SymbolicTimeoutError:
-            if not calculation.falls_back_on_timeout(path, context):
-                raise
-            result = calculation.numerical_fallback_result(context, path, cancel=cancel)
-            from value_recognition import recognize_value
-
-            value = result["numeric"][0] if path == "improper" else result["numeric_value"]
-            if form := recognize_value(context, value, cancel):
-                result["recognized"] = form
-        if (
-            result.get("kind") == "indefinite"
-            and result.get("raw_type") == "exact"
-            and not _trusted(context, result["raw_result"])
-        ):
-            result = dict(
-                kind="indefinite",
-                shown_func=context["resolved_func"],
-                display_str=calculation.NO_CLOSED_FORM,
-                raw_result="",
-                raw_type="unevaluated",
-                numeric_value=None,
-                closed_form=False,
-            )
+        result = _definite(path, context, timeout, cancel, early, analysis)
     return {**result, "analysis": analysis}
 
 
-def _real_form(path, context, result, cancel):
-    """A real value that SymPy wrote with i, as a product of powers of pi when it is one.
+def _without_steps(context):
+    """A definite integral whose integrand no textbook rule integrates.
 
-    Runs in the page's worker, so only the search that takes milliseconds is used.
+    SymPy can take all its time on such an integral, so the calculator's own
+    rules are asked first.
     """
+    if not context["lower"]:
+        return False
+    try:
+        with time_limit(LESSON_SECONDS):
+            return calculation._derive_lesson(context["resolved_func"]) is None
+    except Exception:
+        return True
+    return True  # Out of time.
+
+
+def own_answer(path, context):
+    """An answer from the calculator's own rules, or None."""
+    import rule_answers
+
+    found = None
+    with time_limit(RULE_SECONDS):
+        found = rule_answers.ask(context, timeout=None)
+    if not found:
+        return None
+    if not context["lower"]:
+        result = calculation.no_closed_form(context)
+    else:
+        result = calculation.number_result(context, path, found["number"], 0.0)
+    if found["form"]:
+        result = calculation._with_external_answer(path, result, found["form"], "rules")
+    return {**result, "rule": found["rule"]}
+
+
+def _antiderivative(path, context, timeout, cancel, asked):
+    result = None
+    with time_limit(STEP_SECONDS) as limit:
+        result = _teaching(context)
+    if result is not None:
+        return result
+    if not asked and (result := own_answer(path, context)) is not None:
+        return result  # SymPy could use up the page's limit before they are asked.
+    if limit.reached and (result := _teaching(context)) is not None:
+        return result  # The rules know no answer, so the steps may take their time.
+    out = calculation.exact_attempt(context, timeout=timeout, cancel=cancel)
+    good = out.get("raw_type") == "exact" and _trusted(context, out["raw_result"])
+    return out if good else calculation.no_closed_form(context)
+
+
+def _definite(path, context, timeout, cancel, asked, analysis):
+    def exact_or_number():
+        out = calculation.exact_attempt(context, timeout=timeout, cancel=cancel)
+        if _divergent(out) and analysis and analysis.get("convergence") == "convergent":
+            # SymPy can say nan for an integral that converges; a number must back that.
+            with contextlib.suppress(ValueError):
+                out = calculation.numerical_fallback_result(context, path, cancel=cancel)
+        return calculation.finish_exact(path, context, out, cancel=cancel), out.get("unchecked")
+
+    failure, result, unchecked = None, None, False
+    with time_limit(SYMPY_SECONDS):
+        try:
+            result, unchecked = exact_or_number()
+        except ValueError as error:
+            failure = error
+    unevaluated = result is None or result.get("raw_type", result.get("type")) == "unevaluated"
+    if (unevaluated or unchecked) and not asked:
+        found = own_answer(path, context)
+        if found is not None and (result is None or found.get("exact_source")):
+            return found
+    if result is None and failure is None:
+        # SymPy ran out of time. The page tries to recognise this number.
+        result = calculation.numerical_fallback_result(context, path, cancel=cancel)
+    if result is None:
+        raise failure
+    if calculation.written_with_i(path, result):
+        return _real_form(path, context, result, cancel)
+    return result
+
+
+def _real_form(path, context, result, cancel):
+    """A real value that SymPy wrote with i, as a known constant when it is one."""
     from value_recognition import _identify
 
     try:
@@ -59,9 +121,7 @@ def _real_form(path, context, result, cancel):
         return result
     value = number["numeric"][0] if path == "improper" else number["numeric_value"]
     try:
-        form = _identify(
-            context["resolved_func"], context["lower"], context["upper"], value, products_only=True
-        )
+        form = _identify(context["resolved_func"], context["lower"], context["upper"], value)
     except Exception:
         form = None
     return {**number, "recognized": form} if form else result

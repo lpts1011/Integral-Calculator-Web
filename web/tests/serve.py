@@ -41,6 +41,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    # The default of 5 drops connections when several pages open at once.
+    request_queue_size = 128
 
     def handle_error(self, request, client_address) -> None:
         # A stopped worker drops its downloads; that is expected, not an error.

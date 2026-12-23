@@ -63,6 +63,8 @@ LABEL_KEYS = (
     "step_simplify",
     "recognized_note",
     "step_recognized",
+    "rules_note",
+    "step_rules",
     "step_substitution",
     "step_transformed",
     "step_partial_fractions",
@@ -284,12 +286,24 @@ def exact(context: dict, path: str) -> dict:
     return _guarded(context, work)
 
 
-def fallback(context: dict, path: str) -> dict:
-    """The numerical value shown when the exact attempt ran out of time."""
-    return _guarded(
-        context,
-        lambda: payload(path, calculation.numerical_fallback_result(context, path), context),
-    )
+def fallback(context: dict, path: str, final: bool = False) -> dict:
+    """The value shown when the exact attempt ran out of time.
+
+    With ``final`` the calculator's own rules are asked first, because no other
+    attempt follows; the early estimate wants the number at once.
+    """
+
+    def work():
+        result = None
+        if final and context.get("engine", "auto") == "auto":
+            import integral_dispatcher
+
+            result = integral_dispatcher.own_answer(path, context)
+        if result is None:
+            result = calculation.numerical_fallback_result(context, path)
+        return payload(path, result, context)
+
+    return _guarded(context, work)
 
 
 def numerical(context: dict, method: str) -> dict:
