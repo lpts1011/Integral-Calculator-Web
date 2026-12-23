@@ -227,7 +227,7 @@ test("analysis, alternative methods and browser engines", async ({page}) => {
   await fill(page, {func: "x^2", lower: "-1", upper: "1"});
   await calculate(page);
   const steps = page.frameLocator("#steps");
-  await expect(steps.locator("#analysis")).toBeVisible();
+  await expect(page.frameLocator("#summary").locator("#analysis")).toBeVisible();
   await expect(steps.locator(".step-why").first()).toBeVisible();
   await steps.getByRole("tab", {name: /Numerical approximation/}).click();
   await expect(steps.locator(".step-title").first()).toContainText("numerical rule");

@@ -10,7 +10,7 @@
 
 1. Wait for **Ready**, or enter a calculation while Python loads.
 2. Type `x^2` with limits `0` and `1`, then choose **Calculate**. The result is 1/3, with steps and a graph.
-3. Leave both limits blank for an antiderivative. Use `inf` for infinity, or enter `a*x` and set **Parameters** to `a=2`.
+3. Leave both limits blank for an antiderivative. Use `inf` for infinity, or enter `a*x` and set the value of `a` in the row that appears. Change the letter after **d** to integrate over it.
 
 **More options** lets you select SymPy or Rubi rules, compare their checked answers, or compare numerical methods. Set Δx for fixed-step methods and inspect the panels on the graph. The steps pane shows analysis, explanations and alternative methods when available. For offline use, run a calculation with a graph while connected and let the initial downloads finish. You can add the page to your phone's Home Screen.
 

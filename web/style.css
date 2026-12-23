@@ -153,7 +153,7 @@ select:focus-visible, math-field:focus-within { outline: 1px solid var(--accent)
 legend { padding: 0 5px; font-weight: bold; }
 .integral {
   display: grid;
-  grid-template-columns: 44px minmax(80px, 108px) minmax(0, 1fr) 30px;
+  grid-template-columns: 44px minmax(80px, 108px) minmax(0, 1fr) 60px;
   grid-template-areas:
     "sign upper function dx"
     "sign lower function dx";
@@ -162,13 +162,58 @@ legend { padding: 0 5px; font-weight: bold; }
   row-gap: 6px;
 }
 .integral-sign { grid-area: sign; justify-self: center; font: 74px/1 serif; color: var(--accent); }
-.differential { grid-area: dx; font: 23px/1 var(--font); }
+/* Level with the function's box, which sits under its label. */
+.field.differential { grid-area: dx; flex-direction: row; align-items: center; margin-top: 19px; font: 23px/1 var(--font); }
+.differential math-field { width: 42px; min-height: 39px; padding: 5px; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .field > label { font: 13px/16px var(--font); }
 .field[data-slot="upper"] { grid-area: upper; }
 .field[data-slot="lower"] { grid-area: lower; }
 .field[data-slot="function"] { grid-area: function; }
-.field[data-slot="parameters"] { margin-top: 8px; }
+.parameter-rows:not(:empty) { display: grid; gap: 6px; margin-top: 10px; }
+.parameter-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.parameter-row label { font-weight: bold; white-space: nowrap; }
+.parameter-row input[type="text"] {
+  min-width: 0;
+  min-height: 29px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--sunken);
+  background: var(--entry-bg);
+  color: var(--entry-fg);
+  font: 14px var(--font);
+}
+.parameter-row .value { width: 92px; }
+.parameter-row .limit { width: 50px; text-align: center; }
+.parameter-row input[type="range"] {
+  appearance: none;
+  flex: 1;
+  min-width: 40px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.parameter-row input::-webkit-slider-runnable-track { height: 4px; box-shadow: var(--sunken); background: var(--entry-bg); }
+.parameter-row input::-moz-range-track { height: 4px; box-shadow: var(--sunken); background: var(--entry-bg); }
+.parameter-row input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 22px;
+  margin-top: -9px;
+  background: var(--button-bg);
+  box-shadow: var(--raised);
+}
+.parameter-row input::-moz-range-thumb {
+  width: 12px;
+  height: 22px;
+  border: 0;
+  border-radius: 0;
+  background: var(--button-bg);
+  box-shadow: var(--raised);
+}
+.parameter-row input:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 math-field {
   display: block;
   width: 100%;
@@ -269,12 +314,16 @@ dialog form { text-align: center; padding: 4px 0 10px; }
   #examples { max-width: 100%; min-height: 34px; }
   .panel { padding: 4px 8px 8px; }
   .integral {
-    grid-template-columns: 42px minmax(0, 1fr) 28px;
+    grid-template-columns: 42px minmax(0, 1fr) 60px;
     grid-template-areas: "sign upper upper" "sign lower lower" "function function dx";
     column-gap: 6px;
   }
   .actions { gap: 5px; }
   .actions .button { min-width: 0; padding: 5px 7px; font-size: 13px; min-height: 36px; }
+  /* 16px keeps iPhones from zooming in on a tapped box. */
+  .parameter-row input[type="text"] { font-size: 16px; min-height: 36px; }
+  .parameter-row .value { width: 78px; }
+  .parameter-row .limit { width: 44px; }
   .statusbar { font-size: 12px; flex-wrap: wrap; }
   .status-detail { max-width: 100%; }
   .status-panel { flex: 1 0 auto; }
