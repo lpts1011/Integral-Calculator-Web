@@ -86,7 +86,8 @@ class ExactAnswers(unittest.TestCase):
             self.assertAlmostEqual(shown["candidate"]["numeric_value"], v)
             found = web_api.recognize(context, shown["candidate"])
             self.assertEqual(found["model"]["exact"]["note_key"], "recognized_note")
-            self.assertEqual([step["key"] for step in found["steps"]], ["step_recognized"])
+            # A derivation proves the value that was recognised by its digits.
+            self.assertEqual(found["steps"][-1]["key"], "step_simplify")
 
     def test_timeout_and_cancel(self):
         ctx = calculation.read_context("sin(x^2)", "", "0", "1")

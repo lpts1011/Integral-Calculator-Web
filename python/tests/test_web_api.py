@@ -111,7 +111,7 @@ class WebApiTests(unittest.TestCase):
         out = web_api.exact(ctx("sqrt(1+1/x^4)"), "exact")
         self.assertEqual(out["display"], "Divergent")
         self.assertEqual(out["model"]["result"], {"text_key": "divergent"})
-        self.assertEqual(out["steps"], [])
+        self.assertEqual(out["steps"][-1]["key"], "step_diverges")
 
     def test_large_and_small_finite_improper_integrals_retain_their_exponent(self):
         for power, exponent in ((310, 309), (-330, -331)):
