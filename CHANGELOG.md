@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [9.4] - 2026-12-24
+
 ### Added
 
 - Worked steps for many more integrals of a calculus course. They cover quotients of sin and cos, hyperbolic functions, x = a·sin θ and its relatives, conjugates, inverse functions by parts, eˣ·(f + f′) and roots of hidden squares. Of 436 common integrals tried, 280 had a real derivation before; now all but one have, and that one has no elementary antiderivative.
