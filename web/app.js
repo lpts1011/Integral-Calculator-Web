@@ -25,7 +25,7 @@
   // two full instances can get the tab killed (iOS Safari in particular).
   const LEAN =
     window.matchMedia("(pointer: coarse)").matches || (navigator.deviceMemory || 8) <= 4;
-  const FIELD_IDS = ["upper", "lower", "function", "parameters"];
+  const FIELD_IDS = ["upper", "lower", "function", "variable", "parameters"];
   // The inputs kept across the reload that brings in a new version.
   const UPDATE_KEY = "ic-update-inputs";
 
@@ -257,6 +257,10 @@
     aExamples: [],
     // A method restored after an update, set once the method list exists.
     szSavedMethod: null,
+    // The inputs of the shown result; null when there is none.
+    szCalculated: null,
+    // A parameter changed during a calculation: start again when it ends.
+    bAgain: false,
     // Called whenever a calculation ends (see the service worker below).
     fnOnIdle: () => {},
   };
@@ -271,7 +275,13 @@
     document.body.dataset.busy = String(busy);
     g_ctl.cmdCalculate.disabled = busy;
     g_ctl.cmdCancel.hidden = !busy;
-    if (!busy) g_app.fnOnIdle();
+    if (busy) return;
+    g_app.fnOnIdle();
+    FollowLetters();
+    if (g_app.bAgain) {
+      g_app.bAgain = false;
+      OnCalculate();
+    }
   }
 
   function OnProgress(text) {
@@ -337,7 +347,24 @@
     );
   }
 
+  // ---- an outdated result -------------------------------------------------
+
+  // The inputs as one text, without spaces, to compare with the shown result's.
+  function InputsText() {
+    return FIELD_IDS.map((id) => (g_mapFields[id].getValue("ascii-math") || "").replace(/\s+/g, ""))
+      .join("\n");
+  }
+
+  function CheckStale() {
+    const stale = g_app.szCalculated !== null && g_app.szCalculated !== InputsText();
+    for (const frame of [g_ctl.frmSummary, g_ctl.frmSteps]) {
+      const workspace = frame.contentWindow && frame.contentWindow.resultWorkspace;
+      if (workspace) workspace.setStale(stale);
+    }
+  }
+
   function ClearOutput() {
+    g_app.szCalculated = null;
     if (!g_app.pInfo) return Promise.resolve();
     return RenderOutput({model: g_app.pInfo.empty, labels: g_app.pInfo.labels, theme: THEME});
   }
@@ -386,6 +413,8 @@
     return {
       function: value("function"),
       parameters: value("parameters"),
+      variable: value("variable"),
+      remembered: g_mapRemembered,
       lower: value("lower"),
       upper: value("upper"),
       method: g_ctl.cboMethod.value || AUTO,
@@ -450,6 +479,8 @@
 
     const started = await worker.call("start", {request});
     if (!live()) return;
+    if (started.parameters) SetParameters(started.parameters);
+    const calculated = InputsText();
     if (started.error) {
       FinishCalculation(token, () => ShowError(started.error));
       return;
@@ -575,6 +606,8 @@
     // The previous graph belongs to the previous result.
     HideGraph();
     await ShowResult(result, seconds);
+    g_app.szCalculated = calculated;
+    CheckStale();
     const name = request.method === AUTO && request.engine !== "auto"
       ? (request.engine === "rubi" ? "Rubi rules" : "SymPy") : request.method;
     g_ctl.lblDetail.textContent = `${name}  ${seconds.toFixed(3)} s`;
@@ -582,7 +615,7 @@
     if (result.plot) {
       SetStatus(STATUS.graph);
       try {
-        const svg = await worker.call("graph", {plot: result.plot});
+        const svg = await worker.call("graph", {plot: result.plot, variable: result.variable});
         if (live()) ShowGraph(svg);
       } catch (error) {
         if (!live()) return;
@@ -607,6 +640,7 @@
           data.model.methods = methods;
           data.model.method_index = Math.max(0, methods.findIndex(item => item.label === chosen));
           frame.setData(data);
+          CheckStale();
         }
       } catch (error) {
         if (!live()) return;
@@ -668,9 +702,11 @@
 
   function OnReset() {
     if (g_app.bBusy) OnCancel();
-    for (const field of Object.values(g_mapFields)) {
-      SetFieldText(field, "");
+    for (const [id, field] of Object.entries(g_mapFields)) {
+      SetFieldText(field, id === "variable" ? "x" : "");
     }
+    for (const name of Object.keys(g_mapRemembered)) delete g_mapRemembered[name];
+    SetParameters([]);
     g_ctl.cboMethod.value = AUTO;
     $("comparison").hidden = true;
     ResetOptions();
@@ -680,6 +716,160 @@
     g_ctl.lblDetail.textContent = "";
     ClearOutput();
     if (pool.active.isReady) SetStatus(STATUS.ready);
+  }
+
+  // ---- parameters ---------------------------------------------------------
+
+  // The value each letter had, so that it comes back with the letter.
+  const g_mapRemembered = {};
+  // The slider's range for each letter, kept while the page is open.
+  const g_mapRanges = {};
+  let lettersTimer;
+  let lettersId = 0;
+
+  const ShortNumber = (value) => String(Number(value.toPrecision(6)));
+
+  // Asks the engine for the letters in the function, once typing pauses.
+  function FollowLetters() {
+    clearTimeout(lettersTimer);
+    const id = ++lettersId;
+    lettersTimer = setTimeout(async () => {
+      if (!pool.active.isReady || g_app.bBusy) return;  // SetBusy and OnReady ask again.
+      try {
+        const rows = await pool.active.call("letters", {request: ReadRequest()});
+        if (id === lettersId && rows) SetParameters(rows);
+      } catch {
+        // A cancelled calculation can replace the worker meanwhile.
+      }
+    }, 400);
+  }
+
+  // The rows, and the same values as text in the hidden field.
+  function SetParameters(rows) {
+    for (const {name, text} of rows) g_mapRemembered[name] = text;
+    const panel = $("parameter-rows");
+    const old = new Map([...panel.children].map((row) => [row.dataset.name, row]));
+    panel.replaceChildren(...rows.map((item) => {
+      const row = old.get(item.name) || NewRow(item.name);
+      row.fnShow(item.text, item.value);
+      return row;
+    }));
+    SetFieldText(
+      g_mapFields.parameters, rows.map(({name, text}) => `${name}=${text}`).join(", "), "ascii-math");
+    CheckStale();
+  }
+
+  function NewRow(name) {
+    const row = document.createElement("div");
+    row.className = "parameter-row";
+    row.dataset.name = name;
+    const input = (type, className, label) => {
+      const element = document.createElement("input");
+      element.type = type;
+      element.className = className;
+      element.setAttribute("aria-label", label);
+      if (type === "text") {
+        element.autocomplete = "off";
+        element.spellcheck = false;
+      }
+      return element;
+    };
+    const caption = document.createElement("label");
+    caption.textContent = `${name} =`;
+    const value = input("text", "value", `Value of ${name}`);
+    const low = input("text", "limit low", `Smallest ${name} on the slider`);
+    const slider = input("range", "", `Slider for ${name}`);
+    const high = input("text", "limit high", `Largest ${name} on the slider`);
+    value.id = `parameter-${name}`;
+    caption.htmlFor = value.id;
+    slider.step = "any";
+    row.append(caption, value, low, slider, high);
+    let shown = "";
+    let number = 1;
+
+    const place = () => {
+      const range = g_mapRanges[name] ||= {low: number - 5, high: number + 5};
+      range.low = Math.min(range.low, number);
+      range.high = Math.max(range.high, number);
+      slider.min = range.low;
+      slider.max = range.high;
+      slider.value = number;
+      low.value = ShortNumber(range.low);
+      high.value = ShortNumber(range.high);
+    };
+    row.fnShow = (text, exact) => {
+      shown = text;
+      value.value = text;
+      // Python's None arrives as undefined.
+      if (exact != null) number = exact;
+      place();
+    };
+    // A typed value may be exact: pi, sqrt(2), 1/3.
+    const typed = async () => {
+      const text = value.value.trim();
+      if (text === shown) return;
+      const good = shown;
+      if (!text || !pool.active.isReady) {
+        value.value = good;
+        return;
+      }
+      Remember(name, text);
+      let rows = null;
+      try {
+        rows = await pool.active.call("letters", {request: ReadRequest()});
+      } catch {
+        // The worker was replaced; the old value stays.
+      }
+      const found = rows && rows.find((item) => item.name === name);
+      if (!found || found.value == null) {
+        Remember(name, good);
+        value.value = good;
+        return;
+      }
+      SetParameters(rows);
+      Recalculate();
+    };
+    value.addEventListener("change", typed);
+    value.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      value.blur();
+    });
+    slider.addEventListener("input", () => {
+      number = Number(slider.value);
+      const range = g_mapRanges[name];
+      // Two or three useful digits: a step of about 1 % of the range.
+      const digits = Math.max(0, 2 - Math.floor(Math.log10(range.high - range.low)));
+      shown = value.value = String(Number(number.toFixed(digits)));
+      Remember(name, shown);
+      CheckStale();
+    });
+    slider.addEventListener("change", Recalculate);
+    for (const box of [low, high]) {
+      box.addEventListener("change", () => {
+        const [from, to] = [Number(low.value), Number(high.value)];
+        if (Number.isFinite(from) && Number.isFinite(to) && from < to) {
+          g_mapRanges[name] = {low: from, high: to};
+        }
+        place();
+      });
+    }
+    return row;
+  }
+
+  // Writes one value into the hidden text field.
+  function Remember(name, text) {
+    g_mapRemembered[name] = text;
+    const names = [...$("parameter-rows").children].map((row) => row.dataset.name);
+    SetFieldText(
+      g_mapFields.parameters, names.map((item) => `${item}=${g_mapRemembered[item]}`).join(", "),
+      "ascii-math");
+  }
+
+  // A new value gives a new result, once there is a result to replace.
+  function Recalculate() {
+    if (g_app.bBusy) g_app.bAgain = true;
+    else if (g_app.szCalculated !== null) OnCalculate();
   }
 
   // ---- inputs -------------------------------------------------------------
@@ -816,6 +1006,18 @@
         }
       });
     }
+    // Typing replaces the letter after d; an empty box means x.
+    const edtLetter = g_mapFields.variable;
+    edtLetter.addEventListener("focusin", () => {
+      // MathLive places the cursor after this event, so the selection waits for it.
+      setTimeout(() => edtLetter.executeCommand("selectAll"), 0);
+    });
+    edtLetter.addEventListener("focusout", () => {
+      if (edtLetter.getValue("ascii-math").trim()) return;
+      SetFieldText(edtLetter, "x");
+      FollowLetters();
+      CheckStale();
+    });
   }
 
   let previewTimer;
@@ -872,8 +1074,10 @@
 
   function LoadExample(row) {
     for (const id of FIELD_IDS) {
-      SetFieldText(g_mapFields[id], row[id] || "", "ascii-math");
+      SetFieldText(g_mapFields[id], row[id] || (id === "variable" ? "x" : ""), "ascii-math");
     }
+    FollowLetters();
+    CheckStale();
     const method = row.method || AUTO;
     g_ctl.cboMethod.value = method;
     ResetOptions();
@@ -904,6 +1108,7 @@
     if (!g_app.bBusy) {
       SetStatus(STATUS.ready);
       ClearOutput();
+      FollowLetters();
     }
   }
 
@@ -932,7 +1137,7 @@
     }
     if (!saved || typeof saved.fields !== "object") return;
     for (const id of FIELD_IDS) {
-      SetFieldText(g_mapFields[id], String(saved.fields[id] || ""));
+      SetFieldText(g_mapFields[id], String(saved.fields[id] || (id === "variable" ? "x" : "")));
     }
     g_app.szSavedMethod = saved.method || AUTO;
     if (["auto", "sympy", "rubi"].includes(saved.engine)) $("engine").value = saved.engine;
@@ -954,13 +1159,19 @@
   $("compare").addEventListener("click", () => StartCalculation(true));
   g_ctl.cboMethod.addEventListener("change", UpdateOptions);
   $("delta").addEventListener("input", UpdateOptions);
-  for (const id of FIELD_IDS) g_mapFields[id].addEventListener("input", UpdateOptions);
+  for (const id of FIELD_IDS) {
+    g_mapFields[id].addEventListener("input", () => {
+      UpdateOptions();
+      CheckStale();
+      if (!["upper", "lower"].includes(id)) FollowLetters();
+    });
+  }
   InitToolbar();
   RestoreInputs();
+  const pool = new WorkerPool(OnProgress);
   SetBusy(false);
   SetStatus(STATUS.python);
 
-  const pool = new WorkerPool(OnProgress);
   // Follows a promotion, in case Calculate was cancelled while the first worker loaded.
   pool.whenReady().then((worker) => OnReady(worker.info), OnFailed);
 

@@ -4,6 +4,7 @@ from formatting import pretty_math_str
 from numeric_methods import build_numeric_callable, find_symbolic_singularities, numeric_values
 from parser_utils import evaluate_symbolic_function
 from theme_utils import apply_plot_theme
+from variable_names import GREEK, swap_prose
 
 import calengine as np
 
@@ -136,8 +137,10 @@ def plot_embedded(
         positive_color = theme["success"] if theme else "tab:green"
         negative_color = theme["danger"] if theme else "tab:red"
         guide_color = theme["muted"] if theme else "0.35"
-        display_func = format_plot_expression(func_str)
-        ax.plot(x_vals, y_vals, color=line_color, label=f"f(x) = {display_func}")
+        letter = str(labels.get("variable", "x"))
+        display_func = swap_prose(format_plot_expression(func_str), letter)
+        letter = GREEK.get(letter, letter)
+        ax.plot(x_vals, y_vals, color=line_color, label=f"f({letter}) = {display_func}")
         if shade:
             fill_x, fill_y = _shading_samples(x_vals, y_vals, bound_lower, bound_upper)
             finite_mask = np.isfinite(fill_y)
@@ -191,8 +194,8 @@ def plot_embedded(
                 label=labels["zeros"],
             )
         ax.set_title(f"{labels['graph_title']}: {display_func}")
-        ax.set_xlabel("x")
-        ax.set_ylabel("f(x)")
+        ax.set_xlabel(letter)
+        ax.set_ylabel(f"f({letter})")
         if theme:
             ax.grid(True, color=theme["grid"])
         else:
