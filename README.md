@@ -1,5 +1,9 @@
 # Integral Calculator Web
 
+> **Integral Calculator Web is part of [Integral Studio](https://github.com/lpts1011/Integral-Calculator) now**, one program for the Mac and the [browser](https://lpts1011.github.io/Integral-Calculator/). Since version 2.0.0 everything new is there. This repository is kept as it was and does not change any more.
+>
+> Its versions are 1.8.0 to 1.9.4 in the [common numbering](https://github.com/lpts1011/Integral-Calculator/blob/main/docs/VERSIONS.md), with [their releases](https://github.com/lpts1011/Integral-Calculator/releases/tag/web-v9.4).
+
 **[Open the calculator](https://lpts1011.github.io/Integral-Calculator-Web/)** · [Releases](https://github.com/lpts1011/Integral-Calculator-Web/releases) · [Desktop app](https://github.com/lpts1011/Integral-Calculator)
 
 [![Web checks and deployment](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/lpts1011/Integral-Calculator-Web/actions/workflows/pages.yml)
