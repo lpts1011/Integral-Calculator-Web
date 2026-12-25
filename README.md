@@ -6,6 +6,12 @@
 
 **v9.4 · Expert Edition** calculates definite, indefinite and improper integrals in your browser. Pyodide runs the Python engine on your device. The site serves its own computation libraries and fonts.
 
+![The calculator in a browser with the integral of a·x·e^(−x) from 0 to 4: a slider for a, the exact result, the graph and the worked steps](docs/images/web-calculator.png)
+
+It works on a phone as well, with nothing to install:
+
+<img src="docs/images/web-phone.png" alt="The calculator on a phone with the integral of sin²(x) from 0 to π, its exact result π/2 and the analysis" width="300">
+
 ## Try it
 
 1. Wait for **Ready**, or enter a calculation while Python loads.
